@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>TAC test notifs</title>
+    <meta name="theme-color" content="#FBF6EC" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="TAC notifs" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" href="/icon.svg" />
+    <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background-color: #FBF6EC;
+        color: #000000;
+        font-family: "Arial Black", "Helvetica Neue", Arial, sans-serif;
+        text-align: center;
+      }
+
+      main {
+        width: 100%;
+        max-width: 420px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 28px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(2.4rem, 10vw, 3.4rem);
+        font-weight: 900;
+        line-height: 1.02;
+        letter-spacing: -0.03em;
+      }
+
+      button {
+        width: 100%;
+        min-height: 68px;
+        padding: 20px 28px;
+        background-color: #FF6B2C;
+        color: #000000;
+        font-family: inherit;
+        font-size: 1.35rem;
+        font-weight: 900;
+        border: 4px solid #000000;
+        border-radius: 16px;
+        box-shadow: 6px 6px 0 0 #000000;
+        cursor: pointer;
+        transition: transform 0.12s ease, box-shadow 0.12s ease;
+      }
+
+      button:active {
+        transform: translate(4px, 4px);
+        box-shadow: 2px 2px 0 0 #000000;
+      }
+
+      #status {
+        margin: 0;
+        font-size: 1.2rem;
+        font-weight: 900;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>TAC test notifs</h1>
+      <button id="enable-btn" type="button">Activer les notifications</button>
+      <p id="status">Notifications non activées</p>
+    </main>
+
+    <script>
+      const statusEl = document.getElementById("status");
+      const btn = document.getElementById("enable-btn");
+
+      function updateStatus(OneSignal) {
+        if (OneSignal.User.PushSubscription.optedIn || OneSignal.Notifications.permission) {
+          statusEl.textContent = "Notifications activées";
+        } else if (OneSignal.Notifications.permissionNative === "denied") {
+          statusEl.textContent = "Notifications refusées";
+        } else {
+          statusEl.textContent = "Notifications non activées";
+        }
+      }
+
+      window.OneSignalDeferred = window.OneSignalDeferred || [];
+      window.OneSignalDeferred.push(async function (OneSignal) {
+        await OneSignal.init({
+          appId: "VOTRE_APP_ID",
+          serviceWorkerPath: "/OneSignalSDKWorker.js",
+          serviceWorkerParam: { scope: "/" }
+        });
+
+        updateStatus(OneSignal);
+
+        OneSignal.Notifications.addEventListener("permissionChange", function () {
+          updateStatus(OneSignal);
+        });
+
+        OneSignal.User.PushSubscription.addEventListener("change", function () {
+          updateStatus(OneSignal);
+        });
+
+        btn.addEventListener("click", async function () {
+          await OneSignal.Notifications.requestPermission();
+          updateStatus(OneSignal);
+        });
+      });
+    </script>
+  </body>
+</html>
