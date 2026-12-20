@@ -13,5 +13,5 @@ window.TAC_CONFIG = {
   oneSignalSafariWebId: "web.onesignal.auto.668b47bc-14aa-4b15-bbce-a605ba29fca6",
 
   appName: "TAC",
-  version: "palier-1.1"
+  version: "palier-2.0"
 };

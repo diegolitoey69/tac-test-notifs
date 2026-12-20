@@ -18,21 +18,46 @@ C'est un **site web qui s'installe sur l'écran d'accueil** (une "PWA"), sans é
 | `index.html` | La page unique de l'appli (le cadre) | Presque jamais |
 | `js/config.js` | Adresses Supabase et OneSignal | Changer de base ou de compte |
 | `js/app.js` | Tout le fonctionnement : écrans, boutons, règles | Ajouter un écran, changer un texte |
-| `js/avatars.js` | Les têtes personnalisables (teint, coupes, couleurs, barbes, expressions, fonds) | Ajouter une coupe, retoucher un dessin |
+| `js/seances.js` | Les 21 séances, les 41 exercices (consignes + petits bonshommes) | Ajouter ou modifier une séance |
+| `js/avatars.js` | Les têtes drôles (teint, coupes, couleurs, barbes et moustaches, expressions, fonds) | Ajouter une coupe, retoucher un dessin |
 | `img/` | Les logos TAC et Tous au charbon (dessins SVG) | Nouveau logo |
 | `css/style.css` | Couleurs, typo, formes | Changer le look (couleurs en haut du fichier) |
 | `manifest.json` | Nom et icône une fois installée | Changer le nom ou l'icône |
 | `icons/` | Icônes de l'appli | Nouveau logo |
 | `OneSignalSDKWorker.js` | Fichier imposé par OneSignal | **Ne pas toucher** |
 | `vendor/supabase.js` | Outil officiel Supabase (version 2.120.1), copié ici | **Ne pas toucher** |
-| `supabase/palier1.sql` | Création des tables et des règles de sécurité | Nouveau palier = nouveau fichier `palier2.sql`, etc. |
+| `supabase/palier1.sql` | Création des tables et des règles de sécurité (socle) | — |
+| `supabase/palier2.sql` | Séances faites, XP, forme du jour, « en vrac » | Changer le barème XP |
 | `GUIDE-INSTALLATION.md` | Mise en ligne pas à pas | — |
 
 ## Les têtes (avatars)
 
 Une tête est enregistrée sous forme d'un petit code : `peau-coupe-couleur-barbe-expression-fond`.
-Exemple : `p4-castle-noir-b2-e2-bleu` = peau très foncée, dreads, cheveux noirs, bouc, grand sourire, fond bleu.
+Exemple : `p4-iroquois-rose-guidon-e2-bleu` = peau très foncée, iroquois rose fluo, moustache en guidon, grand sourire, fond bleu.
 Pour **ajouter une coupe** : dans `js/avatars.js`, copie une coupe de la liste `COUPES` et change son nom et son dessin, puis ajoute son nom dans la règle `profiles_avatar_check` de `supabase/palier1.sql` (sinon la base la refusera).
+
+## Les séances (palier 2)
+
+Tout le contenu est dans `js/seances.js`, en français, avec des commentaires.
+
+- **Une séance** = des blocs ; un bloc = des exercices répétés « tours » fois, avec un temps de repos.
+  Exemple : `{ tours: 3, repos: 20, exos: [["squats", 40], ["fentes", 40]] }` = 3 tours de 40 s de squats puis 40 s de fentes, 20 s de repos entre chaque.
+- Les durées sont prévues pour le niveau **Régulier**. L'appli fait × 0,75 pour **Reprise** et × 1,25 pour **Confirmé**.
+- Tout est **au poids du corps, à la maison**, sans matériel (choix de Diego : personne n'est mis de côté).
+- La **version courte** (bouton « J'ai la flemme ») fait la moitié des tours.
+- **Un exercice** = un nom, 2-3 consignes courtes, 1 ou 2 « poses » du petit bonhomme (2 poses = il bouge).
+- Pour **ajouter une séance** : copie une séance existante, change son `id` (unique, ex. `C8`), son nom et ses exercices.
+
+**Barème XP** (calculé par la base, dans `log_activity` de `supabase/palier2.sql`) :
+séance complète +50, version courte ou saisie libre de moins de 20 min +30. Le plafond dépend de l'**exigence** choisie par le coach : Tranquille 1 séance payée par jour et 3 par semaine, Sérieux 1 et 4, Ambition 2 et 6.
+Niveau suivant = 100 + 25 × niveau XP. Si on change le barème, changer aussi `XP_RULES` dans `js/app.js` (texte affiché).
+
+**Exigence, objectifs par pilier** : `EXIGENCES` dans `js/app.js`. **Calendrier** : le coach règle jours d'entraînement et jour de match (colonnes de `teams`) ; la veille et le jour de match, l'appli propose la séance `moment: "activation"`, le lendemain la séance `moment: "recup"`, un jour d'entraînement une séance `leger: true`. **Titres de niveau** : `TITRES`. **Phrases de fin** : `FIN_PHRASES`.
+
+## Les coachs
+
+- Le **coach principal** est celui qui a créé l'équipe (`teams.created_by`). Lui seul voit le **code coach** (table `team_secrets`) et peut le changer.
+- Un **coach adjoint** rejoint l'équipe avec le code coach (au lieu du code joueur). Il a accès à l'espace coach, voit niveaux et taille/poids, peut retirer des joueurs, mais pas le coach principal.
 
 ## Changer un texte
 
@@ -51,15 +76,20 @@ Attention aux apostrophes : dans un texte entouré de `'...'`, écris `\'` (exem
 | `clubs` | Le club | Les membres de ses équipes |
 | `teams` | L'équipe et son code d'invitation | Ses membres |
 | `team_members` | Qui est dans quelle équipe, coach ou joueur | Les membres de l'équipe |
-| `profiles` | Pseudo, tête (code du type `p4-castle-noir-b2-e2-bleu`) | Soi + coéquipiers |
+| `profiles` | Surnom (pseudo), prénom, tête (code du type `p4-iroquois-rose-guidon-e2-bleu`) | Soi + coéquipiers |
 | `member_private` | Niveau, réponses au questionnaire, sports | Soi + le coach |
 | `health_data` | Taille, poids, date d'accord | Soi + le coach |
+| `activities` | Séances faites : durée, ressenti, XP (écrites seulement par la fonction `log_activity`) | Soi + le coach |
+| `checkins` | Forme du jour (fatigue 1 à 5) | Soi + le coach |
+| `member_status` | Mode « en vrac » (indispo), sans raison | Soi + le coach |
+
+Les coéquipiers ne voient que le **niveau XP** des autres (fonction `team_levels`), jamais le détail des séances, la forme ou le statut « en vrac ».
 
 La sécurité est assurée **dans la base** par des règles (RLS) : même quelqu'un qui bricole l'appli ne peut pas lire les données d'une autre équipe. La clé écrite dans `js/config.js` est publique par conception.
 
 **Ne jamais** mettre dans ce dépôt la clé `secret` / `service_role` de Supabase ni le mot de passe de la base : le dépôt est public.
 
-Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (liste en tête de `supabase/palier1.sql`).
+Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (liste en tête de `supabase/palier1.sql`). Chaque palier a son fichier SQL, à lancer dans l'ordre (palier1, puis palier2...).
 
 ## Confier l'appli à un autre outil
 

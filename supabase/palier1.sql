@@ -1,12 +1,14 @@
 -- =====================================================================
---  TAC (Tous au Charbon) : base de données, PALIER 1 (le socle), version 1.1
---  (1.1 = têtes personnalisables ; relancer ce script convertit les anciennes têtes)
+--  TAC (Tous au Charbon) : base de données, PALIER 1 (le socle), version 1.2
+--  1.1 = têtes personnalisables ; 1.2 = têtes drôles, prénom, coach adjoint.
+--  Relancer ce script met à jour sans rien perdre (comptes, équipes, niveaux).
 --  À coller en une fois dans Supabase > SQL Editor > New query > Run.
 --
 --  Ce que crée ce script :
 --    clubs            un club (prévu pour plusieurs clubs plus tard)
 --    teams            une équipe, avec son code d'invitation
---    profiles         pseudo + tête (avatar) de chaque personne
+--    profiles         surnom (pseudo) + prénom + tête (avatar) de chaque personne
+--    team_secrets     le code coach de chaque équipe (vu par le coach principal seul)
 --    team_members     qui est dans quelle équipe, coach ou joueur
 --    member_private   niveau physique + questionnaire (vu par soi et le coach)
 --    health_data      taille / poids, avec consentement (vu par soi et le coach)
@@ -95,27 +97,60 @@ create table if not exists public.health_data (
 
 
 -- ---------------------------------------------------------------------
--- 1 bis. LES TÊTES (colonne avatar de profiles)
---   Une tête = un code : peau-coupe-couleur-barbe-expression-fond
---   Exemple : p4-castle-noir-b2-e2-orange
---   Les 8 têtes fixes de la toute première version (a1 à a8) sont converties.
+-- 1 bis. MISES À JOUR (version 1.1 puis 1.2) : on ajoute, on ne supprime rien
 -- ---------------------------------------------------------------------
+
+-- Le prénom, à côté du surnom (visible par toute l'équipe)
+alter table public.profiles add column if not exists first_name text;
+alter table public.profiles drop constraint if exists profiles_first_name_check;
+alter table public.profiles add constraint profiles_first_name_check
+  check (first_name is null or char_length(trim(first_name)) between 1 and 30);
+
+-- Le code coach : sert à faire entrer un coach adjoint dans l'équipe.
+-- Rangé à part, pour que les joueurs ne puissent jamais le voir.
+create table if not exists public.team_secrets (
+  team_id     uuid primary key references public.teams (id) on delete cascade,
+  coach_code  text not null unique check (coach_code ~ '^[A-HJKMNP-Z2-9]{6}$')
+);
+
+-- Les têtes. Une tête = un code : peau-coupe-couleur-pilosité-expression-fond
+--   Exemple : p4-iroquois-rose-guidon-e2-bleu
+--   Les anciennes têtes (a1 à a8, puis version 1.1) sont converties en têtes drôles.
 alter table public.profiles drop constraint if exists profiles_avatar_check;
 
 update public.profiles set avatar = case avatar
-    when 'a1' then 'p1-court-brun-b0-e1-orange'
-    when 'a2' then 'p3-hightop-noir-b0-e2-bleu'
-    when 'a3' then 'p4-afro-noir-b0-e1-jaune'
-    when 'a4' then 'p2-court-brun-b4-e1-orange'
-    when 'a5' then 'p3-buzz-noir-b0-e1-orange'
-    when 'a6' then 'p1-crop-roux-b0-e4-bleu'
-    when 'a7' then 'p3-manbun-noir-b0-e2-jaune'
-    when 'a8' then 'p1-court-chatain-b1-e1-jaune'
-    else 'p1-court-brun-b0-e1-orange' end
-  where avatar !~ '^p[1-4]-(buzz|waves|court|crop|midpart|quiff|flow|manbun|boucles|afro|twists|castle|tresses|hightop)-(blond|chatain|brun|noir|roux|gris)-b[0-4]-e[1-4]-(orange|bleu|jaune)$';
+    when 'a1' then 'p1-pics-brun-rien-e1-orange'
+    when 'a2' then 'p3-hightop-noir-rien-e2-bleu'
+    when 'a3' then 'p4-afro-noir-rien-e1-jaune'
+    when 'a4' then 'p2-pics-brun-viking-e1-orange'
+    when 'a5' then 'p3-chauve-noir-rien-e1-orange'
+    when 'a6' then 'p1-iroquois-roux-rien-e4-bleu'
+    when 'a7' then 'p3-palmier-noir-rien-e2-jaune'
+    when 'a8' then 'p1-bol-chatain-guidon-e1-jaune'
+    else 'p1-pics-brun-rien-e1-orange' end
+  where avatar ~ '^a[1-8]$';
+
+-- Version 1.1 → 1.2 : on garde peau, couleur, expression et fond ; on change coupe et barbe
+update public.profiles p set avatar = concat_ws('-',
+    split_part(p.avatar, '-', 1),
+    case split_part(p.avatar, '-', 2)
+      when 'buzz' then 'chauve' when 'waves' then 'eclair' when 'court' then 'pics' when 'crop' then 'bol'
+      when 'midpart' then 'mulet' when 'quiff' then 'banane' when 'flow' then 'mulet' when 'manbun' then 'palmier'
+      when 'boucles' then 'afro' when 'afro' then 'afro' when 'twists' then 'palmier' when 'castle' then 'dreads'
+      when 'tresses' then 'iroquois' else 'hightop' end,
+    split_part(p.avatar, '-', 3),
+    case split_part(p.avatar, '-', 4)
+      when 'b1' then 'guidon' when 'b2' then 'pointu' when 'b3' then 'biker' when 'b4' then 'viking' else 'rien' end,
+    split_part(p.avatar, '-', 5),
+    split_part(p.avatar, '-', 6))
+  where p.avatar ~ '^p[1-4]-[a-z]+-[a-z]+-b[0-4]-e[1-4]-[a-z]+$';
+
+-- Filet de sécurité : tout ce qui reste d'inconnu devient la tête par défaut
+update public.profiles set avatar = 'p1-pics-brun-rien-e1-orange'
+  where avatar !~ '^p[1-4]-(chauve|couronne|iroquois|pics|bol|mulet|banane|afro|hightop|palmier|cornes|houppe|eclair|dreads)-(blond|chatain|brun|noir|roux|gris|rose|vert)-(rien|guidon|morse|rouflaquettes|pointu|biker|viking)-e[1-4]-(orange|bleu|jaune)$';
 
 alter table public.profiles add constraint profiles_avatar_check check (
-  avatar ~ '^p[1-4]-(buzz|waves|court|crop|midpart|quiff|flow|manbun|boucles|afro|twists|castle|tresses|hightop)-(blond|chatain|brun|noir|roux|gris)-b[0-4]-e[1-4]-(orange|bleu|jaune)$'
+  avatar ~ '^p[1-4]-(chauve|couronne|iroquois|pics|bol|mulet|banane|afro|hightop|palmier|cornes|houppe|eclair|dreads)-(blond|chatain|brun|noir|roux|gris|rose|vert)-(rien|guidon|morse|rouflaquettes|pointu|biker|viking)-e[1-4]-(orange|bleu|jaune)$'
 );
 
 
@@ -138,6 +173,15 @@ returns boolean language sql stable security definer set search_path = '' as $$
   select exists (
     select 1 from public.team_members
     where team_id = p_team and user_id = auth.uid() and role = 'coach'
+  );
+$$;
+
+-- Vrai si je suis le coach principal (celui qui a créé l'équipe)
+create or replace function public.is_team_admin(p_team uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.teams
+    where id = p_team and created_by = auth.uid()
   );
 $$;
 
@@ -175,7 +219,8 @@ begin
     for i in 1..6 loop
       code := code || substr(alphabet, 1 + floor(random() * length(alphabet))::int, 1);
     end loop;
-    exit when not exists (select 1 from public.teams where invite_code = code);
+    exit when not exists (select 1 from public.teams where invite_code = code)
+          and not exists (select 1 from public.team_secrets where coach_code = code);
   end loop;
   return code;
 end;
@@ -210,28 +255,40 @@ begin
   insert into public.team_members (team_id, user_id, role)
   values (v_team, v_uid, 'coach');
 
+  insert into public.team_secrets (team_id, coach_code)
+  values (v_team, public.new_invite_code());
+
   return json_build_object('team_id', v_team, 'invite_code', v_code);
 end;
 $$;
 
--- Un joueur rejoint une équipe grâce au code reçu sur WhatsApp.
+-- On rejoint une équipe grâce au code reçu sur WhatsApp.
+--   code joueur → joueur ; code coach → coach adjoint (accès à l'espace coach)
 create or replace function public.join_team(p_code text)
 returns json language plpgsql security definer set search_path = '' as $$
 declare
   v_uid  uuid := auth.uid();
+  v_code text := upper(regexp_replace(coalesce(p_code, ''), '\s', '', 'g'));
   v_team public.teams%rowtype;
+  v_role text := 'player';
 begin
   if v_uid is null then raise exception 'PAS_CONNECTE'; end if;
 
-  select * into v_team from public.teams
-  where invite_code = upper(regexp_replace(coalesce(p_code, ''), '\s', '', 'g'));
-  if not found then raise exception 'CODE_INCONNU'; end if;
+  select * into v_team from public.teams where invite_code = v_code;
+  if not found then
+    select t.* into v_team from public.teams t
+      join public.team_secrets s on s.team_id = t.id
+      where s.coach_code = v_code;
+    if not found then raise exception 'CODE_INCONNU'; end if;
+    v_role := 'coach';
+  end if;
 
   insert into public.team_members (team_id, user_id, role)
-  values (v_team.id, v_uid, 'player')
-  on conflict (team_id, user_id) do nothing;
+  values (v_team.id, v_uid, v_role)
+  on conflict (team_id, user_id)
+  do update set role = case when excluded.role = 'coach' then 'coach' else public.team_members.role end;
 
-  return json_build_object('team_id', v_team.id, 'team_name', v_team.name);
+  return json_build_object('team_id', v_team.id, 'team_name', v_team.name, 'role', v_role);
 end;
 $$;
 
@@ -264,6 +321,24 @@ begin
 end;
 $$;
 
+-- Le coach principal fabrique un nouveau code coach (l'ancien ne marche plus).
+create or replace function public.regenerate_coach_code(p_team uuid)
+returns text language plpgsql security definer set search_path = '' as $$
+declare v_code text;
+begin
+  if not public.is_team_admin(p_team) then raise exception 'PAS_CHEF'; end if;
+  v_code := public.new_invite_code();
+  insert into public.team_secrets (team_id, coach_code) values (p_team, v_code)
+  on conflict (team_id) do update set coach_code = excluded.coach_code;
+  return v_code;
+end;
+$$;
+
+-- Les équipes créées avant la version 1.2 reçoivent leur code coach
+insert into public.team_secrets (team_id, coach_code)
+select t.id, public.new_invite_code() from public.teams t
+where not exists (select 1 from public.team_secrets s where s.team_id = t.id);
+
 -- Droit à l'effacement : la personne supprime son compte et toutes ses données.
 create or replace function public.delete_my_account()
 returns void language plpgsql security definer set search_path = '' as $$
@@ -280,11 +355,12 @@ $$;
 
 -- Les visiteurs non connectés ("anon") ne touchent à rien.
 revoke all on public.clubs, public.teams, public.profiles, public.team_members,
-              public.member_private, public.health_data from anon;
+              public.member_private, public.health_data, public.team_secrets from anon;
 
 -- Les personnes connectées : uniquement ce dont l'appli a besoin.
 revoke all on public.clubs, public.teams, public.profiles, public.team_members,
-              public.member_private, public.health_data from authenticated;
+              public.member_private, public.health_data, public.team_secrets from authenticated;
+grant select on public.team_secrets to authenticated;
 grant select on public.clubs, public.teams, public.team_members to authenticated;
 grant update (name) on public.teams to authenticated;
 grant delete on public.team_members to authenticated;
@@ -297,13 +373,14 @@ revoke execute on function
   public.is_team_member(uuid), public.is_team_coach(uuid), public.shares_team_with(uuid),
   public.is_coach_of(uuid), public.new_invite_code(), public.create_team(text, text),
   public.join_team(text), public.set_member_level(uuid, uuid, text),
-  public.regenerate_invite_code(uuid), public.delete_my_account()
+  public.regenerate_invite_code(uuid), public.delete_my_account(),
+  public.is_team_admin(uuid), public.regenerate_coach_code(uuid)
   from public, anon;
 grant execute on function
   public.is_team_member(uuid), public.is_team_coach(uuid), public.shares_team_with(uuid),
   public.is_coach_of(uuid), public.create_team(text, text), public.join_team(text),
   public.set_member_level(uuid, uuid, text), public.regenerate_invite_code(uuid),
-  public.delete_my_account()
+  public.delete_my_account(), public.is_team_admin(uuid), public.regenerate_coach_code(uuid)
   to authenticated;
 
 alter table public.clubs          enable row level security;
@@ -312,6 +389,7 @@ alter table public.profiles       enable row level security;
 alter table public.team_members   enable row level security;
 alter table public.member_private enable row level security;
 alter table public.health_data    enable row level security;
+alter table public.team_secrets   enable row level security;
 
 -- On efface les anciennes règles avant de les recréer (pour pouvoir relancer le script)
 do $$
@@ -319,7 +397,7 @@ declare r record;
 begin
   for r in select policyname, tablename from pg_policies
            where schemaname = 'public'
-             and tablename in ('clubs','teams','profiles','team_members','member_private','health_data')
+             and tablename in ('clubs','teams','profiles','team_members','member_private','health_data','team_secrets')
   loop
     execute format('drop policy %I on public.%I', r.policyname, r.tablename);
   end loop;
@@ -335,13 +413,19 @@ create policy "teams: voir mes équipes" on public.teams for select to authentic
 create policy "teams: le coach renomme" on public.teams for update to authenticated
   using (public.is_team_coach(id)) with check (public.is_team_coach(id));
 
--- TEAM_MEMBERS : je vois les membres de mes équipes ;
--- un joueur peut partir, le coach peut retirer quelqu'un d'autre
+-- TEAM_MEMBERS : je vois les membres de mes équipes.
+--   Tout le monde peut partir, sauf le coach principal.
+--   Le coach principal peut retirer n'importe qui ; un coach adjoint, seulement des joueurs.
 create policy "membres: voir mon équipe" on public.team_members for select to authenticated
   using (public.is_team_member(team_id));
 create policy "membres: partir ou retirer" on public.team_members for delete to authenticated
-  using ((user_id = auth.uid() and role = 'player')
-         or (public.is_team_coach(team_id) and user_id <> auth.uid()));
+  using ((user_id = auth.uid() and not public.is_team_admin(team_id))
+         or (public.is_team_admin(team_id) and user_id <> auth.uid())
+         or (public.is_team_coach(team_id) and role = 'player'));
+
+-- TEAM_SECRETS : le code coach, visible par le coach principal seulement
+create policy "code coach: coach principal" on public.team_secrets for select to authenticated
+  using (public.is_team_admin(team_id));
 
 -- PROFILES : je vois mon profil et ceux de mes coéquipiers ; je ne modifie que le mien
 create policy "profils: voir coéquipiers" on public.profiles for select to authenticated
@@ -369,4 +453,4 @@ create policy "santé: modifier la mienne" on public.health_data for update to a
 create policy "santé: effacer la mienne" on public.health_data for delete to authenticated
   using (user_id = auth.uid());
 
--- Fin du palier 1. Si tout s'est bien passé, Supabase affiche "Success. No rows returned".
+-- Fin du palier 1 (version 1.2). Si tout s'est bien passé, Supabase affiche "Success. No rows returned".

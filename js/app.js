@@ -1,6 +1,9 @@
 /* =====================================================================
    TAC (Tous au Charbon) : le cerveau de l'appli, PALIER 1 (le socle)
    Version 1.1 : nouveau logo + têtes personnalisables
+   Version 1.2 : têtes drôles, surnom + prénom, coach adjoint (code coach)
+   PALIER 2    : séances guidées, saisie libre, forme du jour, « flemme »,
+                 « en vrac », XP et niveaux (contenu des séances : js/seances.js)
 
    Comment c'est rangé (de haut en bas) :
      1. Démarrage et outils (connexion à Supabase, petits utilitaires)
@@ -9,6 +12,7 @@
      4. Textes fixes (questionnaire, niveaux, phrases vestiaire)
      5. Les écrans : accueil, connexion, inscription en étapes
      6. Les 4 onglets joueur + l'espace coach
+     6 bis. Séances et XP (palier 2) : onglet Séance, chrono guidé, saisie libre
      7. Les actions (ce qui se passe quand on appuie sur un bouton)
      8. L'aiguillage : quel écran afficher
 
@@ -23,6 +27,7 @@
      ========================================================= */
   var C = window.TAC_CONFIG;
   var AV = window.TAC_AVATARS;
+  var SE = window.TAC_SEANCES;
   var app = document.getElementById("app");
 
   // Le "client Supabase" : le téléphone qui appelle la base de données
@@ -42,6 +47,16 @@
     priv: null,        // mon niveau
     health: null,      // ma taille / mon poids
     members: [],       // les membres de l'équipe
+    isAdmin: false,    // suis-je le coach principal (celui qui a créé l'équipe) ?
+    coachCode: null,   // code coach (vu par le coach principal seulement)
+    acts: [],          // mes séances faites dans cette équipe (palier 2)
+    levels: {},        // XP et niveau de chaque membre : { user_id: {xp, level, week_sessions} }
+    statuses: {},      // « en vrac » : le mien (et ceux de l'équipe si je suis coach)
+    checkins: {},      // forme du jour : la mienne (et celles de l'équipe si je suis coach)
+    cfg: null,         // réglages de l'équipe : exigence, jours d'entraînement, jour de match
+    p2missing: false,  // la base n'a pas encore reçu le script du palier 2
+    run: null,         // la séance guidée en cours (chrono)
+    result: null,      // l'écran de fin (XP gagnés) à afficher
     draft: {}          // saisies en cours (questionnaire, choix d'avatar...)
   };
 
@@ -92,6 +107,11 @@
     if (/rate limit|too many/i.test(m)) return "Trop d'essais. Attends quelques minutes.";
     if (/CODE_INCONNU/.test(m)) return "Code inconnu. Vérifie avec ton coach.";
     if (/PAS_COACH/.test(m)) return "Réservé au coach.";
+    if (/PAS_CHEF/.test(m)) return "Réservé au coach principal.";
+    if (/first_name/.test(m)) return "Prénom : 30 lettres maximum.";
+    if (/DOUBLON/.test(m)) return "Déjà enregistrée, c'est bon !";
+    if (/DUREE_INVALIDE/.test(m)) return "Durée : 5 minutes minimum.";
+    if (/PAS_DANS_EQUIPE/.test(m)) return "Tu n'es plus dans cette équipe.";
     if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "Pas de réseau. Réessaie.";
     console.error(e);
     return "Oups, ça a raté. Réessaie.";
@@ -154,8 +174,11 @@
      3. CHARGEMENT DES DONNÉES
      ========================================================= */
   function resetData() {
-    S.profile = S.team = S.role = S.priv = S.health = null;
+    S.profile = S.team = S.role = S.priv = S.health = S.coachCode = null;
+    S.isAdmin = false;
     S.members = [];
+    S.acts = []; S.levels = {}; S.statuses = {}; S.checkins = {}; S.cfg = null;
+    S.p2missing = false; S.run = null; S.result = null;
     S.draft = {};
   }
 
@@ -164,7 +187,7 @@
     return Promise.all([
       sb.from("profiles").select("*").eq("id", uid).maybeSingle(),
       sb.from("team_members")
-        .select("team_id, role, joined_at, teams(id, name, invite_code, sport, clubs(name))")
+        .select("team_id, role, joined_at, teams(id, name, invite_code, sport, created_by, clubs(name))")
         .eq("user_id", uid).order("joined_at", { ascending: false }).limit(1),
       sb.from("health_data").select("*").eq("user_id", uid).maybeSingle()
     ]).then(function (r) {
@@ -173,6 +196,7 @@
       S.health = ok(r[2]);
       S.team = m ? m.teams : null;
       S.role = m ? m.role : null;
+      S.isAdmin = !!(S.team && S.team.created_by === uid);
       return S.team ? loadTeam() : null;
     });
   }
@@ -184,13 +208,18 @@
         var rows = ok(res);
         var ids = rows.map(function (x) { return x.user_id; });
         var asks = [
-          sb.from("profiles").select("id, pseudo, avatar").in("id", ids),
+          sb.from("profiles").select("id, pseudo, first_name, avatar").in("id", ids),
           // le coach reçoit les niveaux de tous ; un joueur ne reçoit que le sien (règles RLS)
           sb.from("member_private").select("*").eq("team_id", tid)
         ];
         if (S.role === "coach") asks.push(sb.from("health_data").select("*").in("user_id", ids));
+        else asks.push(null);
+        // le code coach : seul le coach principal le reçoit (règles RLS)
+        if (S.isAdmin) asks.push(sb.from("team_secrets").select("coach_code").eq("team_id", tid).maybeSingle());
         return Promise.all(asks).then(function (r) {
           var profs = ok(r[0]), privs = ok(r[1]), healths = r[2] ? ok(r[2]) : [];
+          var secret = r[3] ? ok(r[3]) : null;
+          S.coachCode = secret ? secret.coach_code : null;
           function find(list, key, id) { return list.filter(function (x) { return x[key] === id; })[0] || null; }
           S.members = rows.map(function (x) {
             return {
@@ -201,8 +230,35 @@
             };
           });
           S.priv = find(privs, "user_id", uid);
+          return loadPalier2();
         });
       });
+  }
+
+  // Palier 2 : mes séances, les niveaux de l'équipe, « en vrac », forme du jour.
+  // Si le script palier2.sql n'a pas encore été lancé, l'appli marche quand même
+  // et affiche un message au lieu de planter.
+  function loadPalier2() {
+    var tid = S.team.id, uid = S.user.id;
+    return Promise.all([
+      sb.from("activities").select("*").eq("team_id", tid).eq("user_id", uid).order("done_at", { ascending: false }).limit(500),
+      sb.rpc("team_levels", { p_team: tid }),
+      sb.from("member_status").select("*").eq("team_id", tid),
+      sb.from("checkins").select("*").eq("team_id", tid).eq("day", todayKey()),
+      sb.from("teams").select("exigence, training_days, match_day, week_match_monday, week_match_day, settings_at").eq("id", tid).maybeSingle()
+    ]).then(function (r) {
+      var missing = r.filter(function (x) { return x.error && /does not exist|Could not find|schema cache|42P01|42703|PGRST20[2-5]/i.test((x.error.message || "") + " " + (x.error.code || "")); });
+      if (missing.length) { S.p2missing = true; return; }
+      S.p2missing = false;
+      S.acts = ok(r[0]) || [];
+      S.levels = {};
+      (ok(r[1]) || []).forEach(function (x) { S.levels[x.user_id] = x; });
+      S.statuses = {};
+      (ok(r[2]) || []).forEach(function (x) { S.statuses[x.user_id] = x; });
+      S.checkins = {};
+      (ok(r[3]) || []).forEach(function (x) { S.checkins[x.user_id] = x; });
+      S.cfg = ok(r[4]);
+    });
   }
 
   function setUser(user) {
@@ -374,7 +430,7 @@
       '<p class="reglage">Teint</p>' + swatches("peau", AV.PEAUX, AV.PEAUX_NOMS) +
       '<p class="reglage">Coupe</p>' + heads("coupe", AV.COUPES, function (v) { return AV.COUPES[v].nom; }) +
       '<p class="reglage">Couleur des cheveux</p>' + swatches("couleur", AV.COULEURS, AV.COULEURS_NOMS) +
-      '<p class="reglage">Barbe</p>' + heads("barbe", AV.BARBES, function (v) { return AV.BARBES[v]; }) +
+      '<p class="reglage">Barbe et moustache</p>' + heads("barbe", AV.BARBES, function (v) { return AV.BARBES[v]; }) +
       '<p class="reglage">Expression</p>' + heads("expr", AV.EXPRESSIONS, function (v) { return AV.EXPRESSIONS[v]; }) +
       '<p class="reglage">Fond</p>' + swatches("fond", AV.FONDS, { orange: "Orange", bleu: "Bleu", jaune: "Jaune" });
   }
@@ -387,7 +443,9 @@
       (edit ? '<button class="lien" style="align-self:flex-start;padding-left:0" data-action="goto" data-to="#/moi">← Retour</button>' : progress(1, 4)) +
       '<h1>' + (edit ? "Mon profil" : "Qui es-tu ?") + '</h1>' +
       '<form class="choix" data-form="profile" novalidate>' +
-      '<label class="champ">Ton pseudo<input class="input" name="pseudo" maxlength="20" autocomplete="nickname" value="' + esc(d.pseudo !== undefined ? d.pseudo : (S.profile ? S.profile.pseudo : "")) + '" placeholder="Ex : Jojo du rebond" required></label>' +
+      '<label class="champ">Ton surnom<input class="input" name="pseudo" maxlength="20" autocomplete="nickname" value="' + esc(d.pseudo !== undefined ? d.pseudo : (S.profile ? S.profile.pseudo : "")) + '" placeholder="Ex : Jojo du rebond" required></label>' +
+      '<label class="champ">Ton prénom<input class="input" name="first_name" maxlength="30" autocomplete="given-name" value="' + esc(d.first_name !== undefined ? d.first_name : (S.profile && S.profile.first_name ? S.profile.first_name : "")) + '" placeholder="Ex : Johan" required></label>' +
+      '<p class="muted" style="margin:-4px 0 0">Toute l\'équipe verra ton surnom et ton prénom.</p>' +
       '<p style="font-weight:800;margin:6px 0 0">Fais ta tête</p>' +
       '<div class="createur" id="createur">' + builderHTML() + '</div>' +
       '<button class="btn" type="submit">' + (edit ? "Enregistrer" : "C'est moi") + '</button>' +
@@ -407,7 +465,7 @@
         '<button class="lien" data-action="setIntent" data-intent="joueur">J\'ai plutôt un code d\'équipe</button></div>';
     }
     return '<div class="screen">' + progress(2, 4) +
-      '<h1>Ton code d\'équipe</h1><p class="muted">Ton coach l\'a envoyé sur WhatsApp.</p>' +
+      '<h1>Ton code d\'équipe</h1><p class="muted">Ton coach l\'a envoyé sur WhatsApp. Coach adjoint ? Tape le code coach.</p>' +
       '<form class="choix" data-form="joinTeam" novalidate>' +
       '<input class="input code" name="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="······" value="' + esc(store.get("code") || "") + '" aria-label="Code d\'équipe">' +
       '<button class="btn" type="submit">Rejoindre</button></form>' +
@@ -538,6 +596,21 @@
     }).join("") + '</nav></div>';
   }
 
+  // Surnom + prénom, affichés ensemble partout
+  function nom(p) {
+    return '<b>' + esc(p.pseudo) + '</b>' + (p.first_name ? ' <span class="prenom">' + esc(p.first_name) + '</span>' : "");
+  }
+  function roleTag(m) {
+    if (m.role !== "coach") return "";
+    return S.team && m.user_id === S.team.created_by ? ' <span class="tag bleu">Coach</span>' : ' <span class="tag bleu">Adjoint</span>';
+  }
+
+  // Le niveau XP d'un membre (petite pastille)
+  function levelChip(uid) {
+    var l = S.levels[uid];
+    return l ? ' <span class="tag blanc niv">Niv. ' + l.level + '</span>' : "";
+  }
+
   function levelTag(priv) {
     if (!priv || !priv.level) return '<span class="tag blanc">Niveau ?</span>';
     var lv = LEVELS[priv.level];
@@ -548,26 +621,18 @@
   function tabVestiaire() {
     var others = S.members.length - 1;
     var pile = S.members.slice(0, 7).map(function (m) { return AV.svg(m.profile.avatar, 44); }).join("");
-    return '<div class="card accent tilt-l"><h2>Salut ' + esc(S.profile.pseudo) + ' !</h2><p style="margin:0"><b>' + esc(phraseDuJour()) + '</b></p></div>' +
+    var teamWeek = 0;
+    Object.keys(S.levels).forEach(function (k) { teamWeek += S.levels[k].week_sessions || 0; });
+    return '<div class="card accent tilt-l"><h2>Salut ' + esc(S.profile.pseudo) + ' !</h2><p style="margin:0"><b>' + esc(phraseDuJour()) + '</b></p>' +
+      (S.p2missing ? "" : '<button class="btn petit secondaire" style="margin-top:12px" data-action="goto" data-to="#/seance">' + (isVrac() ? "Mode en vrac · voir" : "Ma séance du jour") + '</button>') + '</div>' +
       '<div class="card"><h3>Le vestiaire</h3>' +
       '<div class="pile" style="margin:10px 0 12px">' + pile + '</div>' +
-      '<p style="margin:0"><b>' + S.members.length + ' au charbon</b>' + (others === 0 ? " pour l'instant. Seul au monde." : ".") + '</p>' +
+      '<ul class="noms">' + S.members.map(function (m) { return '<li>' + AV.svg(m.profile.avatar, 28) + '<span>' + nom(m.profile) + roleTag(m) + levelChip(m.user_id) + '</span></li>'; }).join("") + '</ul>' +
+      '<p style="margin:0"><b>' + S.members.length + ' au charbon</b>' + (others === 0 ? " pour l'instant. Seul au monde." : ".") +
+      (S.p2missing ? "" : ' ' + teamWeek + ' séance' + (teamWeek > 1 ? "s" : "") + ' cette semaine.') + '</p>' +
       (S.role === "coach" && others < 3 ? '<button class="btn petit jaune" style="margin-top:12px" data-action="goto" data-to="#/coach">Inviter mes joueurs</button>' : "") +
       '</div>' +
       '<div class="card locked"><span class="tag">Bientôt</span><h3 style="margin-top:8px">Le fil du vestiaire</h3><p class="muted" style="margin:0">Séances, défis, réactions : tout arrive ici.</p></div>';
-  }
-
-  // Onglet 2 : Séance (vide pour l'instant, palier 2)
-  function tabSeance() {
-    var piliers = [["🫁", "Cardio"], ["💪", "Renfo"], ["🧘", "Mobilité"]];
-    return '<h1>Séance</h1>' +
-      '<button class="btn" disabled>Lancer une séance <span class="tag blanc">Bientôt</span></button>' +
-      '<div class="card"><h3>Tes 3 jauges</h3><div class="choix" style="gap:14px;margin-top:8px">' +
-      piliers.map(function (p) {
-        return '<div class="pilier"><span class="emoji" aria-hidden="true">' + p[0] + '</span><div class="txt"><b>' + p[1] + '</b><div class="jauge"><i style="width:4%"></i></div></div></div>';
-      }).join("") +
-      '</div></div>' +
-      '<p class="muted center">Les séances arrivent. Échauffe-toi en attendant.</p>';
   }
 
   // Onglet 3 : Défis (vide pour l'instant, paliers 5 et 6)
@@ -587,9 +652,13 @@
     var lvNote = S.priv && S.priv.level_source === "coach" ? '<p class="muted" style="margin:6px 0 0">Niveau ajusté par le coach.</p>' : "";
     return '<div class="card"><div class="membre">' + AV.svg(S.profile.avatar, 72) +
       '<div class="nom"><h2 style="margin:0">' + esc(S.profile.pseudo) + '</h2>' +
-      levelTag(S.priv) + (S.role === "coach" ? ' <span class="tag bleu">Coach</span>' : "") + '</div></div>' + lvNote + '</div>' +
+      (S.profile.first_name ? '<p class="prenom" style="margin:0 0 4px">' + esc(S.profile.first_name) + '</p>' : "") +
+      levelTag(S.priv) + roleTag({ role: S.role, user_id: S.user.id }) + '</div></div>' + lvNote +
+      (S.p2missing ? "" : (function () { var li = levelInfo(myXp()); return '<p style="margin:10px 0 0"><b>Niveau ' + li.level + ' · ' + esc(titre(li.level)) + '</b> <span class="muted">· ' + li.xp + ' XP au total</span></p>'; })()) +
+      '</div>' +
       '<div class="choix">' +
-      '<button data-action="goto" data-to="#/moi/profil">Modifier pseudo et tête</button>' +
+      (S.p2missing ? "" : '<button data-action="goto" data-to="#/moi/historique">Mes séances <span class="muted">· ' + S.acts.length + '</span></button>') +
+      '<button data-action="goto" data-to="#/moi/profil">Modifier surnom, prénom et tête</button>' +
       '<button data-action="goto" data-to="#/moi/sante">Taille et poids <span class="muted">' + (S.health && (S.health.height_cm || S.health.weight_kg) ? "· renseignés" : "· facultatif") + '</span></button>' +
       '<button data-action="askNotif">Notifications <span class="muted">· ' + notifLine + '</span></button>' +
       '</div>' +
@@ -597,6 +666,72 @@
       '<button class="btn secondaire petit" data-action="logout">Se déconnecter</button>' +
       '<button class="lien" data-action="deleteAccount" style="color:#C62828">Supprimer mon compte</button>' +
       '<p class="muted center">TAC · ' + esc(C.version) + '</p>';
+  }
+
+  // Qui peut retirer qui : le coach principal retire n'importe qui, un coach adjoint seulement des joueurs
+  function canRemove(m) {
+    if (m.user_id === S.user.id) return false;
+    return S.isAdmin || m.role === "player";
+  }
+
+  // Le code coach (coach principal seulement) : pour faire entrer un coach adjoint
+  function coachInviteText() {
+    var url = location.origin + location.pathname;
+    return "🏀 Tous au charbon !\nTu es coach adjoint de « " + S.team.name + " » sur l'appli TAC.\n\n" +
+      "1. Ouvre ce lien avec Safari (ou Chrome) : " + url + "\n" +
+      "2. Partager ⬆︎ puis « Sur l'écran d'accueil ».\n" +
+      "3. Ouvre TAC, touche « J'ai un code d'équipe ».\n" +
+      "4. Code coach (ne le donne pas aux joueurs) : " + S.coachCode;
+  }
+  function coachCard() {
+    if (!S.isAdmin || !S.coachCode) return "";
+    return '<h2 style="margin-top:8px">Ajouter un coach</h2>' +
+      '<div class="card bleu-clair center"><p><b>Code coach</b> <span class="muted">· à ne pas donner aux joueurs</span></p>' +
+      '<div class="gros-code">' + esc(S.coachCode) + '</div>' +
+      '<p class="muted" style="margin:8px 0 0">Avec ce code, ton adjoint entre dans l\'équipe et a accès à l\'espace coach. Toi, tu restes le coach principal.</p></div>' +
+      '<a class="btn whatsapp" href="https://wa.me/?text=' + encodeURIComponent(coachInviteText()) + '" target="_blank" rel="noopener">Envoyer à mon adjoint</a>' +
+      '<div class="row"><button class="lien" data-action="newCoachCode">Nouveau code coach</button></div>';
+  }
+
+  // Réglages de l'équipe (coach) : exigence, jours d'entraînement, jour de match habituel.
+  // Montré une fois à la création de l'équipe, puis depuis l'espace coach.
+  function screenReglages(onboarding) {
+    var c = S.cfg || {}, d = S.draft;
+    if (!d.reg) d.reg = { exigence: c.exigence || "tranquille", days: (c.training_days || [1, 3]).slice(), match: c.settings_at ? (c.match_day || null) : 6 };
+    var r = d.reg;
+    return '<div class="screen">' +
+      (onboarding ? progress(2, 4) : '<button class="lien" style="align-self:flex-start;padding-left:0" data-action="goto" data-to="#/coach">← Retour</button>') +
+      '<h1>' + (onboarding ? "Ton équipe, ton rythme" : "Réglages de l'équipe") + '</h1>' +
+      '<p class="reglage" style="margin-top:0">Ton exigence</p>' +
+      '<p class="muted" style="margin:-4px 0 0">Combien de séances tu demandes, en plus des entraînements et du match.</p>' +
+      '<div class="choix">' + Object.keys(EXIGENCES).map(function (k) {
+        var e = EXIGENCES[k];
+        return '<button class="' + (r.exigence === k ? "on" : "") + '" data-action="regSet" data-k="exigence" data-v="' + k + '">' +
+          '<b class="exig-nom">' + esc(e.nom) + '</b> <span class="muted">· ' + esc(e.pour) + '</span><br>' +
+          '<span class="exig-detail">Objectif ' + e.objectif + ' séances par semaine. Les ' + e.parSemaine + ' premières rapportent des XP.</span></button>';
+      }).join("") + '</div>' +
+      '<p class="reglage">Jours d\'entraînement</p>' +
+      '<div class="chips jours">' + [1, 2, 3, 4, 5, 6, 7].map(function (j) {
+        return '<button class="chip ' + (r.days.indexOf(j) >= 0 ? "on" : "") + '" data-action="regSet" data-k="days" data-v="' + j + '">' + JOURS_COURTS[j] + '</button>';
+      }).join("") + '</div>' +
+      '<p class="reglage">Jour de match habituel</p>' +
+      '<div class="chips jours">' + [1, 2, 3, 4, 5, 6, 7].map(function (j) {
+        return '<button class="chip ' + (r.match === j ? "on" : "") + '" data-action="regSet" data-k="match" data-v="' + j + '">' + JOURS_COURTS[j] + '</button>';
+      }).join("") + '<button class="chip ' + (r.match === null ? "on" : "") + '" data-action="regSet" data-k="match" data-v="">Ça varie</button></div>' +
+      '<p class="muted" style="margin:0">Chaque semaine, tu pourras changer le jour du match en 2 taps.</p>' +
+      '<div class="spacer"></div>' +
+      '<button class="btn" data-action="saveReglages">' + (onboarding ? "C'est réglé" : "Enregistrer") + '</button></div>';
+  }
+
+  // Carte « Match cette semaine » en haut de l'espace coach
+  function weekMatchCard() {
+    if (S.p2missing || !S.cfg) return "";
+    var m = matchDayOfWeek(weekStart());
+    return '<div class="card jaune"><p style="margin:0 0 10px"><b>Match cette semaine :</b> ' + (m ? JOURS[m] : "pas de match") + '</p>' +
+      '<div class="chips jours">' + [5, 6, 7, 1, 2, 3, 4].map(function (j) {
+        return '<button class="chip ' + (m === j ? "on" : "") + '" data-action="weekMatch" data-v="' + j + '">' + JOURS_COURTS[j] + '</button>';
+      }).join("") + '<button class="chip ' + (!m ? "on" : "") + '" data-action="weekMatch" data-v="">Pas de match</button></div>' +
+      '<p class="muted" style="margin:10px 0 0">Veille de match : activation. Lendemain : récup.</p></div>';
   }
 
   // Espace coach : code d'invitation + liste des joueurs + niveaux
@@ -607,8 +742,11 @@
       var h = m.health;
       var q = m.priv && m.priv.questionnaire;
       var detail = "";
+      var lv2 = S.levels[m.user_id], ck = S.checkins[m.user_id];
       if (isOpen) {
         detail = '<div class="membre-detail">' +
+          (S.p2missing ? "" : '<p style="margin:0"><b>Cette semaine :</b> ' + (lv2 ? lv2.week_sessions : 0) + ' séance(s) · <b>Forme du jour :</b> ' +
+            (ck ? FORMES[ck.fatigue - 1][1] + " " + esc(FORMES[ck.fatigue - 1][2]) : "pas dite") + '</p>') +
           '<b>Niveau</b><div class="niveaux">' + Object.keys(LEVELS).map(function (k) {
             return '<button class="' + (m.priv && m.priv.level === k ? "on" : "") + '" data-action="setLevel" data-user="' + m.user_id + '" data-level="' + k + '">' + LEVELS[k].label + '</button>';
           }).join("") + '</div>' +
@@ -619,13 +757,13 @@
           }).join(" · ") + '</p>' : "") +
           '<p style="margin:0"><b>Hors basket :</b> ' + esc(m.priv && m.priv.outside_sports && m.priv.outside_sports.length ? m.priv.outside_sports.join(", ") : "rien de déclaré") + '</p>' +
           '<p style="margin:0"><b>Taille / poids :</b> ' + (h && (h.height_cm || h.weight_kg) ? esc((h.height_cm ? h.height_cm + " cm" : "?") + " · " + (h.weight_kg ? String(h.weight_kg).replace(".", ",") + " kg" : "?")) : "non renseigné") + ' <span class="muted">(toi seul)</span></p>' +
-          (m.user_id !== S.user.id ? '<button class="lien" style="align-self:flex-start;padding-left:0;color:#C62828" data-action="removeMember" data-user="' + m.user_id + '">Retirer de l\'équipe</button>' : "") +
+          (canRemove(m) ? '<button class="lien" style="align-self:flex-start;padding-left:0;color:#C62828" data-action="removeMember" data-user="' + m.user_id + '">Retirer de l\'équipe</button>' : "") +
           '</div>';
       }
       return '<div class="card" style="padding:14px">' +
         '<div class="membre" data-action="toggleMember" data-user="' + m.user_id + '" style="cursor:pointer">' +
         AV.svg(m.profile.avatar, 48) +
-        '<div class="nom">' + esc(m.profile.pseudo) + (m.role === "coach" ? ' <span class="tag bleu">Coach</span>' : "") + '</div>' +
+        '<div class="nom">' + nom(m.profile) + roleTag(m) + levelChip(m.user_id) + (isVrac(m.user_id) ? ' <span class="tag orange">Indispo</span>' : "") + '</div>' +
         levelTag(m.priv) + '<b aria-hidden="true">' + (isOpen ? "▲" : "▼") + '</b></div>' + detail + '</div>';
     }).join("");
 
@@ -637,14 +775,474 @@
       '<div class="screen">' +
       '<h1>' + esc(S.team.name) + '</h1>' +
       (S.team.clubs && S.team.clubs.name && S.team.clubs.name !== S.team.name ? '<p class="muted" style="margin-top:-12px">' + esc(S.team.clubs.name) + '</p>' : "") +
+      weekMatchCard() +
       // Équipe presque vide : l'invitation passe en premier. Sinon, les joueurs d'abord.
       (S.members.length < 4 ? invite : "") +
-      '<h2 style="margin-top:8px">Joueurs (' + S.members.length + ')</h2>' +
+      '<h2 style="margin-top:8px">L\'équipe (' + S.members.length + ')</h2>' +
       (S.members.length < 2 ? '<div class="card jaune"><p style="margin:0"><b>Personne encore. Envoie le code !</b></p></div>' : "") +
       '<div class="membres">' + list + '</div>' +
       (S.members.length >= 4 ? '<h2 style="margin-top:8px">Inviter</h2>' + invite : "") +
-      '<p class="muted center">Bientôt ici : jauges, alertes et bouton Lancer.</p>' +
+      (S.p2missing ? "" : '<h2 style="margin-top:8px">Exigence et calendrier</h2>' +
+        '<div class="card"><p style="margin:0"><b>' + esc(exig().nom) + '</b> · objectif ' + exig().objectif + ' séances par semaine<br>' +
+        '<span class="muted">Entraînement : ' + ((S.cfg && S.cfg.training_days && S.cfg.training_days.length) ? S.cfg.training_days.map(function (j) { return JOURS_COURTS[j]; }).join(", ") : "aucun jour") +
+        ' · Match : ' + (S.cfg && S.cfg.match_day ? JOURS[S.cfg.match_day] : "ça varie") + '</span></p>' +
+        '<button class="btn secondaire petit" style="margin-top:12px" data-action="goto" data-to="#/coach/reglages">Modifier</button></div>') +
+      coachCard() +
+      '<p class="muted center">Bientôt ici (palier 3) : jauges, alertes et bouton Lancer.</p>' +
       '</div>';
+  }
+
+  /* =========================================================
+     6 bis. SÉANCES ET XP (palier 2)
+     Le contenu des séances est dans js/seances.js.
+     Le barème XP est calculé par la base (supabase/palier2.sql) ;
+     XP_RULES ci-dessous sert seulement à l'afficher.
+     ========================================================= */
+  var XP_RULES = { complete: 50, courte: 30 };
+
+  // L'exigence de l'équipe, choisie par le coach. Les plafonds sont recalculés par la base.
+  //   objectif : séances conseillées par semaine (hors entraînements et match)
+  //   parJour / parSemaine : combien de séances rapportent des XP
+  //   cibles : la répartition conseillée par pilier (le cardio est déjà travaillé à l'entraînement)
+  var EXIGENCES = {
+    tranquille: { nom: "Tranquille", pour: "Loisir, départemental", objectif: 2, parJour: 1, parSemaine: 3,
+                  cibles: { renfo: 1, mobilite: 1, cardio: 0 } },
+    serieux:    { nom: "Sérieux", pour: "Régional", objectif: 3, parJour: 1, parSemaine: 4,
+                  cibles: { renfo: 1, mobilite: 1, cardio: 1 } },
+    ambition:   { nom: "Ambition", pour: "Haut niveau régional, national", objectif: 5, parJour: 2, parSemaine: 6,
+                  cibles: { renfo: 2, mobilite: 1, cardio: 2 } }
+  };
+  function exig() { return EXIGENCES[(S.cfg && S.cfg.exigence) || "tranquille"]; }
+
+  var JOURS = ["", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+  var JOURS_COURTS = ["", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+
+  // Titres de niveau (bibliothèque fixe, à changer librement)
+  var TITRES = ["Recrue", "Banc de touche", "Rotation", "Sixième homme", "Titulaire", "Taulier", "Capitaine", "Légende du gymnase"];
+  function titre(level) { return TITRES[Math.min(level, TITRES.length) - 1]; }
+
+  var RESSENTIS = [[1, "😎", "Facile"], [2, "🙂", "Correct"], [3, "😤", "Ça pique"], [4, "🥵", "Dur"], [5, "💀", "J'ai cru mourir"]];
+  var FORMES = [[1, "😎", "Frais comme un gardon"], [2, "🙂", "En forme"], [3, "😐", "Ça va"], [4, "🥱", "Fatigué"], [5, "🫠", "Cramé"]];
+
+  var FIN_PHRASES = [
+    "Le canapé a perdu.",
+    "Propre. Le coach valide.",
+    "Tous au charbon, et toi le premier.",
+    "Ça, c'est fait. Bois un coup d'eau.",
+    "Night night, la flemme.",
+    "Machine à transpirer en approche."
+  ];
+
+  // Sports de la saisie libre : [nom, pilier proposé par défaut]
+  var LIBRES = [
+    ["Course à pied", "cardio"], ["Vélo", "cardio"], ["Natation", "cardio"], ["Foot / autre sport", "cardio"],
+    ["Muscu / renfo", "renfo"], ["Étirements / yoga", "mobilite"], ["Autre", null]
+  ];
+
+  function pad(n) { return (n < 10 ? "0" : "") + n; }
+  function todayKey() { var d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function weekStart(from) { var d = from ? new Date(from) : new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return d; }
+  function dateKey(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+  function weekday(d) { return (d.getDay() + 6) % 7 + 1; }   // 1 = lundi … 7 = dimanche
+
+  // Le jour de match d'une semaine (lundi donné) : celui choisi par le coach cette semaine-là,
+  // sinon le jour habituel. null = pas de match.
+  function matchDayOfWeek(monday) {
+    var c = S.cfg || {};
+    if (c.week_match_monday === dateKey(monday)) return c.week_match_day || null;
+    return c.match_day || null;
+  }
+  function isMatchDate(d) { var m = matchDayOfWeek(weekStart(d)); return !!m && weekday(d) === m; }
+  function isTrainingDate(d) { return !!(S.cfg && S.cfg.training_days && S.cfg.training_days.indexOf(weekday(d)) >= 0); }
+
+  // Quel genre de journée ? match, veille, lendemain, entrainement ou libre
+  function dayType() {
+    var today = new Date();
+    if (isMatchDate(today)) return "match";
+    if (isMatchDate(addDays(today, 1))) return "veille";
+    if (isMatchDate(addDays(today, -1))) return "lendemain";
+    if (isTrainingDate(today)) return "entrainement";
+    return "libre";
+  }
+  var JOURNEES = {
+    match:        { titre: "Jour de match", ligne: "On garde les jambes pour ce soir. Juste de l'activation." },
+    veille:       { titre: "Veille de match", ligne: "On active, on ne se crame pas." },
+    lendemain:    { titre: "Lendemain de match", ligne: "Récup. Le canapé n'est pas une récup." },
+    entrainement: { titre: "Jour d'entraînement", ligne: "Rien de lourd : on prépare le corps." },
+    libre:        null
+  };
+
+  // Niveau à partir des XP : il faut 100 + 25 × niveau XP pour passer au suivant
+  function levelInfo(xp) {
+    var lvl = 1, rest = Math.max(0, xp || 0);
+    while (rest >= 100 + 25 * lvl) { rest -= 100 + 25 * lvl; lvl++; }
+    return { level: lvl, into: rest, need: 100 + 25 * lvl, xp: xp || 0 };
+  }
+  function myXp() { return S.acts.reduce(function (a, x) { return a + x.xp; }, 0); }
+  function weekActs() { var w = weekStart().getTime(); return S.acts.filter(function (a) { return new Date(a.done_at).getTime() >= w; }); }
+  function myLevel() { return (S.priv && S.priv.level) || "regulier"; }
+  function isVrac(uid) { var st = S.statuses[uid || S.user.id]; return !!(st && st.unavailable_since); }
+
+  // Combien de séances par pilier cette semaine
+  function weekByPillar() {
+    var c = { cardio: 0, renfo: 0, mobilite: 0 };
+    weekActs().forEach(function (a) { c[a.pillar] = (c[a.pillar] || 0) + 1; });
+    return c;
+  }
+
+  // La séance du jour, selon la journée :
+  //   match ou veille → la séance « activation » ; lendemain → la séance « récup » ;
+  //   entraînement → une séance légère (mobilité ou prévention) ;
+  //   sinon → le pilier le plus en retard sur son objectif, avec une séance pas faite récemment.
+  // Grosse fatigue déclarée aujourd'hui → mobilité.
+  function suggestion() {
+    var cib = exig().cibles, c = weekByPillar(), type = dayType();
+    var ck = S.checkins[S.user.id];
+    var last = {};
+    S.acts.forEach(function (a) { if (a.session_key && !last[a.session_key]) last[a.session_key] = new Date(a.done_at).getTime(); });
+    function oldest(list) {
+      return list.slice().sort(function (a, b) { return (last[a.id] || 0) - (last[b.id] || 0) || SE.SEANCES.indexOf(a) - SE.SEANCES.indexOf(b); })[0];
+    }
+    if (type === "match" || type === "veille") { var act = SE.SEANCES.filter(function (s) { return s.moment === "activation"; }); if (act.length) return act[0]; }
+    if (type === "lendemain") { var rec = SE.SEANCES.filter(function (s) { return s.moment === "recup"; }); if (rec.length) return rec[0]; }
+    if (type === "entrainement" || (ck && ck.fatigue >= 4)) {
+      var leg = SE.SEANCES.filter(function (s) { return s.leger; });
+      if (leg.length) return oldest(leg);
+    }
+    // Pilier le plus en retard (un pilier sans objectif passe après les autres)
+    var order = ["renfo", "mobilite", "cardio"].sort(function (a, b) {
+      return (cib[a] ? c[a] / cib[a] : 9) - (cib[b] ? c[b] / cib[b] : 9);
+    });
+    var pil = order[0];
+    var list = SE.SEANCES.filter(function (s) { return s.pilier === pil && !s.moment; });
+    if (myLevel() === "reprise") list = list.filter(function (s) { return ["C5", "C7", "R7"].indexOf(s.id) < 0; });
+    return oldest(list);
+  }
+
+  function pilTag(p) { var x = SE.PILIERS[p]; return '<span class="tag ' + (x.couleur === "jaune" ? "" : x.couleur) + '">' + x.emoji + " " + x.nom + '</span>'; }
+  function nbExos(s) { var seen = {}; s.blocs.forEach(function (b) { b.exos.forEach(function (e) { seen[e[0]] = 1; }); }); return Object.keys(seen).length; }
+
+  function xpCard() {
+    var li = levelInfo(myXp()), wk = weekActs(), wxp = wk.reduce(function (a, x) { return a + x.xp; }, 0);
+    var paid = wk.filter(function (a) { return a.xp > 0; }).length;
+    return '<div class="card niveau-card">' +
+      '<div class="niveau-ligne"><div class="niveau-rond">' + li.level + '</div>' +
+      '<div style="flex:1;min-width:0"><b class="niveau-titre">' + esc(titre(li.level)) + '</b>' +
+      '<div class="jauge xp"><i style="width:' + Math.max(3, Math.round(100 * li.into / li.need)) + '%"></i></div>' +
+      '<p class="muted" style="margin:4px 0 0">' + li.into + ' / ' + li.need + ' XP pour le niveau ' + (li.level + 1) + '</p></div></div>' +
+      '<p style="margin:10px 0 0"><b>Cette semaine :</b> ' + wk.length + ' séance' + (wk.length > 1 ? "s" : "") + ' · ' + wxp + ' XP' +
+      (paid >= exig().parSemaine ? ' <span class="tag">Plafond atteint</span>' : "") + '</p></div>';
+  }
+
+  // L'objectif de la semaine (fixé par l'exigence du coach) + les 3 jauges
+  function jaugesCard() {
+    var e = exig(), cib = e.cibles, c = weekByPillar(), total = weekActs().length;
+    return '<div class="card"><h3>Objectif de la semaine <span class="muted" style="font-family:var(--texte);font-size:15px">· ' + Math.min(total, e.objectif) + '/' + e.objectif + (total >= e.objectif ? " ✅" : "") + '</span></h3>' +
+      '<div class="jauge xp" style="margin:6px 0 14px"><i style="width:' + Math.max(4, Math.min(100, Math.round(100 * total / e.objectif))) + '%"></i></div>' +
+      '<div class="choix" style="gap:14px">' +
+      ["renfo", "mobilite", "cardio"].map(function (p) {
+        var x = SE.PILIERS[p], pct = cib[p] ? Math.min(100, Math.round(100 * c[p] / cib[p])) : (c[p] ? 100 : 0);
+        var lbl = cib[p] ? c[p] + '/' + cib[p] + (c[p] >= cib[p] ? " ✅" : "") : (c[p] ? c[p] + " · bonus" : "bonus : l'entraînement s'en charge");
+        return '<div class="pilier"><span class="emoji" aria-hidden="true">' + x.emoji + '</span><div class="txt"><b>' + x.nom + '</b> <span class="muted">' + lbl + '</span>' +
+          '<div class="jauge ' + p + '"><i style="width:' + Math.max(4, pct) + '%"></i></div></div></div>';
+      }).join("") + '</div></div>';
+  }
+
+  function p2MissingCard() {
+    return '<div class="card jaune"><h3>Mise à jour en cours</h3><p style="margin:0">Les séances arrivent dès que ton coach a fini la mise à jour.</p></div>';
+  }
+
+  // Onglet 2 : Séance
+  function tabSeance() {
+    if (S.p2missing) return '<h1>Séance</h1>' + p2MissingCard();
+    if (isVrac()) {
+      return '<h1>Séance</h1>' +
+        '<div class="card bleu-clair tilt-l"><span class="tag bleu">Mode en vrac</span><h2 style="margin-top:10px">On met tout en pause.</h2>' +
+        '<p>Aucun point perdu. Ton coach voit juste « indispo ».</p><p style="margin:0"><b>Prends soin de toi.</b></p></div>' +
+        '<button class="btn" data-action="vracOff">Je suis de retour</button>' + xpCard();
+    }
+    var s = suggestion(), lv = myLevel(), d = S.draft;
+    var reporte = store.get("report." + S.user.id) === todayKey();
+    var jour = JOURNEES[dayType()];
+    var main;
+    if (d.flemme) {
+      main = '<div class="card jaune tilt-r"><h2>La flemme ? Ça arrive.</h2><p style="margin:0">Deux options, zéro jugement.</p></div>' +
+        '<button class="btn" data-action="startSession" data-id="' + s.id + '" data-court="1">Version courte · ' + SE.minutes(s, lv, true) + ' min</button>' +
+        '<button class="btn secondaire" data-action="report">Je reporte à demain</button>' +
+        '<button class="lien" data-action="flemme">Non, en fait ça va</button>';
+    } else {
+      main = '<div class="card ' + (SE.PILIERS[s.pilier].couleur === "bleu" ? "bleu" : SE.PILIERS[s.pilier].couleur === "jaune" ? "jaune" : "orange") + ' tilt-l suggestion">' +
+        '<p class="tag blanc" style="margin:0 0 8px">Séance du jour</p>' +
+        '<h2>' + esc(s.nom) + '</h2><p style="margin:0"><b>' + esc(s.accroche) + '</b></p>' +
+        '<p style="margin:8px 0 0">' + pilTag(s.pilier) + ' <span class="tag blanc">' + SE.minutes(s, lv) + ' min</span>' + (s.dehors ? ' <span class="tag blanc">Dehors</span>' : "") + '</p></div>' +
+        (reporte ? '<p class="muted center" style="margin:0">Reportée à demain… mais rien ne t\'empêche aujourd\'hui.</p>' : "") +
+        '<button class="btn" data-action="startSession" data-id="' + s.id + '">C\'est parti</button>' +
+        '<div class="row"><button class="lien" data-action="goto" data-to="#/seance/' + s.id + '">Voir le détail</button><button class="lien" data-action="flemme">J\'ai la flemme</button></div>';
+    }
+    return '<h1>Séance</h1>' +
+      (jour ? '<p class="jour-banniere"><b>' + esc(jour.titre) + '.</b> ' + esc(jour.ligne) + '</p>' : "") +
+      main + xpCard() + jaugesCard() +
+      '<div class="choix">' +
+      '<button data-action="goto" data-to="#/seances">📋 Choisir une autre séance</button>' +
+      '<button data-action="goto" data-to="#/seance/libre">✍️ J\'ai fait autre chose <span class="muted">· footing, muscu, sport…</span></button>' +
+      '</div>' +
+      '<button class="lien" data-action="vracAsk">🤕 Je suis en vrac</button>';
+  }
+
+  // Le catalogue des séances, filtré par pilier
+  function screenCatalogue() {
+    var f = S.draft.filtre || "cardio", lv = myLevel();
+    return '<h1>Les séances</h1>' +
+      '<div class="chips">' + ["cardio", "renfo", "mobilite"].map(function (p) {
+        return '<button class="chip ' + (p === f ? "on" : "") + '" data-action="filtre" data-v="' + p + '">' + SE.PILIERS[p].emoji + " " + SE.PILIERS[p].nom + '</button>';
+      }).join("") + '</div>' +
+      '<div class="choix">' + SE.SEANCES.filter(function (s) { return s.pilier === f; }).map(function (s) {
+        var done = S.acts.filter(function (a) { return a.session_key === s.id; }).length;
+        return '<button class="seance-item" data-action="goto" data-to="#/seance/' + s.id + '">' +
+          '<b>' + esc(s.nom) + '</b><span class="muted">' + esc(s.accroche) + '</span>' +
+          '<span class="meta"><span class="tag blanc">' + SE.minutes(s, lv) + ' min</span>' + (s.dehors ? ' <span class="tag blanc">Dehors</span>' : "") +
+          (done ? ' <span class="tag">Faite ×' + done + '</span>' : "") + '</span></button>';
+      }).join("") + '</div>';
+  }
+
+  // Le détail d'une séance : les exercices avec leur schéma
+  function screenDetail(id) {
+    var s = SE.get(id), lv = myLevel();
+    if (!s) return '<p>Séance introuvable.</p>';
+    var seen = {}, exos = [];
+    s.blocs.forEach(function (b) { b.exos.forEach(function (e) { if (!seen[e[0]]) { seen[e[0]] = 1; exos.push(e[0]); } }); });
+    var tours = s.blocs.map(function (b) { return b.tours > 1 ? b.tours + " tours de " + b.exos.length + " exercice" + (b.exos.length > 1 ? "s" : "") : null; }).filter(Boolean);
+    return '<button class="lien" style="align-self:flex-start;padding-left:0" data-action="back">← Retour</button>' +
+      '<p class="muted" style="margin:-8px 0 0">Au poids du corps, chez toi. Aucun matériel obligatoire.</p>' +
+      '<div><p style="margin:0 0 6px">' + pilTag(s.pilier) + ' <span class="tag blanc">' + SE.minutes(s, lv) + ' min</span>' + (s.dehors ? ' <span class="tag blanc">Dehors</span>' : "") + '</p>' +
+      '<h1 style="margin:0">' + esc(s.nom) + '</h1><p class="muted" style="margin:4px 0 0">' + esc(s.accroche) + (tours.length ? " " + esc(tours.join(", ")) + "." : "") + '</p></div>' +
+      (isVrac() ? '<div class="card bleu-clair"><p style="margin:0"><b>Tu es en mode en vrac.</b> Repasse « de retour » d\'abord.</p></div>'
+        : '<button class="btn" data-action="startSession" data-id="' + s.id + '">C\'est parti</button>' +
+          '<button class="btn secondaire petit" data-action="startSession" data-id="' + s.id + '" data-court="1">Version courte · ' + SE.minutes(s, lv, true) + ' min</button>') +
+      '<div class="exos">' + exos.map(function (k) {
+        var ex = SE.EXERCICES[k];
+        return '<div class="card exo">' + SE.figure(k, 96) + '<div><b>' + esc(ex.nom) + '</b><ul>' + ex.consignes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join("") + '</ul>' + '</div></div>';
+      }).join("") + '</div>';
+  }
+
+  // Saisie libre : « J'ai fait autre chose »
+  function screenLibre() {
+    var d = S.draft;
+    var sport = d.sport, pil = d.pilier, isCourse = sport === "Course à pied" || sport === "Vélo";
+    function chips(name, list, cur) {
+      return '<div class="chips">' + list.map(function (x) {
+        return '<button type="button" class="chip ' + (String(cur) === String(x[0]) ? "on" : "") + '" data-action="libreSet" data-k="' + name + '" data-v="' + esc(x[0]) + '">' + esc(x[1]) + '</button>';
+      }).join("") + '</div>';
+    }
+    return '<button class="lien" style="align-self:flex-start;padding-left:0" data-action="goto" data-to="#/seance">← Retour</button>' +
+      '<h1>J\'ai fait autre chose</h1>' +
+      '<form class="choix" data-form="libre" novalidate>' +
+      '<p class="reglage">Quoi ?</p>' + chips("sport", LIBRES.map(function (x) { return [x[0], x[0]]; }), sport) +
+      (sport ? '<p class="reglage">Ça travaille surtout…</p>' + chips("pilier", ["cardio", "renfo", "mobilite"].map(function (p) { return [p, SE.PILIERS[p].emoji + " " + SE.PILIERS[p].nom]; }), pil) : "") +
+      '<p class="reglage">Combien de temps ?</p>' + chips("duree", [[10, "10 min"], [20, "20 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "1 h 30"]], d.duree) +
+      '<label class="champ" style="font-weight:700">Ou tape les minutes<input class="input" name="minutes" type="text" inputmode="numeric" maxlength="3" autocomplete="off" value="' + esc(d.dureeTapee || "") + '" placeholder="Ex : 25"></label>' +
+      (isCourse ? '<label class="champ" style="font-weight:700">Distance en km <span class="muted">(facultatif)</span><input class="input" name="distance" type="text" inputmode="decimal" maxlength="5" autocomplete="off" placeholder="Ex : 5,2"></label>' : "") +
+      '<p class="reglage">C\'était comment ?</p>' + chips("ressenti", RESSENTIS.map(function (r) { return [r[0], r[1] + " " + r[2]]; }), d.ressenti) +
+      '<p class="muted" style="margin:0">20 min ou plus : +' + XP_RULES.complete + ' XP. Moins : +' + XP_RULES.courte + ' XP.</p>' +
+      '<button class="btn" type="submit">Valider</button></form>';
+  }
+
+  // Forme du jour : demandée une fois par jour, juste avant la première séance
+  function screenCheckin() {
+    return '<div class="screen">' +
+      '<button class="lien" style="align-self:flex-start;padding-left:0" data-action="cancelStart">← Retour</button>' +
+      '<h1>Ta forme du jour ?</h1><p class="muted" style="margin-top:-8px">Une fois par jour. Ton coach la voit.</p>' +
+      '<div class="choix">' + FORMES.map(function (f) {
+        return '<button data-action="checkin" data-v="' + f[0] + '"><span class="emoji-big">' + f[1] + '</span> ' + esc(f[2]) + '</button>';
+      }).join("") + '</div></div>';
+  }
+
+  // Grosse fatigue : on propose plus doux
+  function screenFatigue() {
+    var p = S.draft.pending, s = SE.get(p.id), lv = myLevel();
+    return '<div class="screen">' +
+      '<div class="card jaune tilt-l"><h2>Grosse fatigue.</h2><p style="margin:0">Écoute ton corps. On fait plus doux ?</p></div>' +
+      '<div class="spacer"></div>' +
+      '<button class="btn" data-action="goFatigue" data-mode="court">Version courte · ' + SE.minutes(s, lv, true) + ' min</button>' +
+      (s.pilier !== "mobilite" ? '<button class="btn jaune" data-action="goFatigue" data-mode="mobilite">Plutôt de la mobilité</button>' : "") +
+      '<button class="btn secondaire petit" data-action="goFatigue" data-mode="normal">Je fais quand même la séance</button>' +
+      '<button class="lien" data-action="vracAsk">Je suis en vrac</button></div>';
+  }
+
+  // « Je suis en vrac » : confirmation
+  function screenVrac() {
+    return '<div class="screen">' +
+      '<button class="lien" style="align-self:flex-start;padding-left:0" data-action="vracCancel">← Retour</button>' +
+      '<h1>Tu es en vrac ?</h1>' +
+      '<div class="card bleu-clair"><p>Fatigue, douleur, maladie, blessure : on met tes séances en pause.</p>' +
+      '<ul class="liste"><li>Aucun point perdu.</li><li>Ton coach voit seulement « indispo ».</li><li>Rien n\'est montré à l\'équipe.</li></ul>' +
+      '<p class="muted" style="margin:8px 0 0">Une douleur qui dure ? Va voir un médecin.</p></div>' +
+      '<div class="spacer"></div>' +
+      '<button class="btn bleu" data-action="vracOn">Oui, pause</button>' +
+      '<button class="lien" data-action="vracCancel">Non, ça va</button></div>';
+  }
+
+  /* ----- Le chrono de la séance guidée -----
+     Tout est calculé à partir de l'heure : si le téléphone se verrouille,
+     le chrono rattrape son retard au retour. */
+  var tickTimer = null, audioCtx = null, wakeLock = null;
+
+  function bip(freq, ms) {
+    try {
+      if (!audioCtx) return;
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = freq; o.type = "square"; g.gain.value = 0.08;
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + ms / 1000);
+    } catch (e) {}
+  }
+  function vibre(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
+  function garderEcranAllume() {
+    try { if (navigator.wakeLock && S.run) navigator.wakeLock.request("screen").then(function (w) { wakeLock = w; }).catch(function () {}); } catch (e) {}
+  }
+  function lacherEcran() { try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null; }
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && S.run && !S.run.fini) { garderEcranAllume(); tick(); } });
+
+  function startRun(id, court) {
+    var s = SE.get(id);
+    var steps = SE.etapes(s, myLevel(), court);
+    var now = Date.now();
+    S.run = { seance: s, court: !!court, steps: steps, i: 0, stepStart: now, startedAt: now, pausedAt: null, paused: 0,
+              plannedSec: steps.reduce(function (a, x) { return a + x.sec; }, 0), lastBip: null, fini: false };
+    S.draft = {};
+    try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.resume) audioCtx.resume(); } catch (e) { audioCtx = null; }
+    garderEcranAllume();
+    clearInterval(tickTimer);
+    tickTimer = setInterval(tick, 250);
+    render();
+  }
+
+  function remaining() {
+    var r = S.run, now = r.pausedAt || Date.now();
+    return r.steps[r.i].sec * 1000 - (now - r.stepStart);
+  }
+
+  function nextStep(manual) {
+    var r = S.run;
+    var overflow = manual ? 0 : -remaining();
+    r.i++;
+    r.lastBip = null;
+    // Fin de la séance : on note l'heure où le dernier exercice s'est terminé
+    // (même si le téléphone était verrouillé plus longtemps)
+    if (r.i >= r.steps.length) { r.endedAt = Date.now() - Math.max(0, overflow); finishRun(); return; }
+    r.stepStart = Date.now() - Math.max(0, overflow);
+    bip(r.steps[r.i].type === "go" ? 880 : 520, 350);
+    vibre(r.steps[r.i].type === "go" ? [120, 60, 120] : 200);
+  }
+
+  function tick() {
+    var r = S.run;
+    if (!r || r.fini || r.pausedAt) return;
+    var changed = false;
+    while (r && !r.fini && remaining() <= 0) { nextStep(false); changed = true; }
+    if (!S.run || S.run.fini) { render(); return; }
+    if (changed) { render(); return; }
+    var left = Math.ceil(remaining() / 1000);
+    if (left <= 3 && left >= 1 && r.lastBip !== left) { r.lastBip = left; bip(660, 120); }
+    var el = document.getElementById("chrono");
+    if (el) el.textContent = fmt(left);
+    var ring = document.getElementById("anneau");
+    if (ring) ring.style.strokeDashoffset = String(ringOffset());
+  }
+
+  function fmt(sec) { sec = Math.max(0, sec); return sec >= 60 ? Math.floor(sec / 60) + ":" + pad(sec % 60) : String(sec); }
+  var RING = 2 * Math.PI * 54;
+  function ringOffset() { var st = S.run.steps[S.run.i]; return (RING * (1 - Math.max(0, remaining()) / (st.sec * 1000))).toFixed(1); }
+
+  function activeSec() { var r = S.run, end = r.endedAt || r.pausedAt || Date.now(); return Math.round((end - r.startedAt - r.paused) / 1000); }
+
+  function finishRun(court) {
+    var r = S.run;
+    clearInterval(tickTimer); tickTimer = null;
+    lacherEcran();
+    r.fini = true;
+    r.endedAt = r.endedAt || r.pausedAt || Date.now();
+    // Faite trop vite (exercices passés) ou arrêtée après la moitié : elle compte en version courte
+    r.kind = r.court || court || activeSec() < r.plannedSec * 0.6 ? "courte" : "guidee";
+    bip(990, 500); vibre([200, 80, 200, 80, 300]);
+  }
+
+  function screenRun() {
+    var r = S.run, st = r.steps[r.i];
+    if (r.fini) {
+      return '<div class="screen run fin">' +
+        '<div class="hero center" style="align-items:center"><div class="confetti" aria-hidden="true">🏀</div><h1>Séance terminée !</h1>' +
+        '<p class="muted">' + esc(r.seance.nom) + ' · ' + Math.max(1, Math.round(activeSec() / 60)) + ' min' + (r.kind === "courte" ? " · version courte" : "") + '</p></div>' +
+        '<h2 class="center">C\'était comment ?</h2>' +
+        '<div class="choix">' + RESSENTIS.map(function (x) {
+          return '<button data-action="saveRun" data-v="' + x[0] + '"><span class="emoji-big">' + x[1] + '</span> ' + esc(x[2]) + '</button>';
+        }).join("") + '</div></div>';
+    }
+    var ex = SE.EXERCICES[st.ex], go = st.type === "go";
+    var next = null;
+    for (var j = r.i + 1; j < r.steps.length; j++) { if (r.steps[j].type === "go") { next = r.steps[j]; break; } }
+    var gos = r.steps.filter(function (x) { return x.type === "go"; }).length;
+    var done = r.steps.slice(0, r.i + (go ? 1 : 0)).filter(function (x) { return x.type === "go"; }).length;
+    var head = st.type === "pret" ? "Prépare-toi" : st.type === "repos" ? "Repos" : ex.nom;
+    var shown = st.type === "repos" && next ? next : st;
+    var shownEx = SE.EXERCICES[shown.ex];
+    return '<div class="screen run ' + st.type + '">' +
+      '<div class="run-haut"><button class="rond" data-action="stopRun" aria-label="Arrêter">✕</button>' +
+      '<div class="run-prog"><div class="jauge"><i style="width:' + Math.round(100 * done / gos) + '%"></i></div>' +
+      '<span>' + done + '/' + gos + (st.tours > 1 ? ' · tour ' + st.tour + '/' + st.tours : "") + '</span></div></div>' +
+      '<h1 class="run-titre">' + esc(head) + '</h1>' +
+      (go && st.precision ? '<p class="run-precision">' + esc(st.precision) + '</p>' : "") +
+      (!go ? '<p class="run-precision">' + (st.type === "pret" ? "On commence par : " : "Ensuite : ") + '<b>' + esc(shownEx.nom) + '</b>' + (shown.precision ? " (" + esc(shown.precision) + ")" : "") + '</p>' : "") +
+      '<div class="run-centre">' + SE.figure(shown.ex, 170) +
+      '<div class="chrono-box"><svg viewBox="0 0 120 120" class="anneau"><circle cx="60" cy="60" r="54" class="fond"/>' +
+      '<circle id="anneau" cx="60" cy="60" r="54" class="plein" style="stroke-dasharray:' + RING.toFixed(1) + ';stroke-dashoffset:' + ringOffset() + '"/></svg>' +
+      '<div id="chrono" class="chrono">' + fmt(Math.ceil(remaining() / 1000)) + '</div></div></div>' +
+      (go ? '<ul class="consignes">' + ex.consignes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join("") + '</ul>'
+          : '<ul class="consignes">' + shownEx.consignes.slice(0, 2).map(function (c) { return '<li>' + esc(c) + '</li>'; }).join("") + '</ul>') +
+      '<div class="spacer"></div>' +
+      (go && next ? '<p class="muted center" style="margin:0">Ensuite : ' + esc(SE.EXERCICES[next.ex].nom) + '</p>' : "") +
+      '<div class="row run-boutons">' +
+      '<button class="btn secondaire" data-action="pauseRun">' + (r.pausedAt ? "▶ Reprendre" : "❚❚ Pause") + '</button>' +
+      '<button class="btn secondaire" data-action="skipRun">Passer ⏭</button></div></div>';
+  }
+
+  // L'écran des XP gagnés (après une séance guidée ou une saisie libre)
+  function screenResult() {
+    var r = S.result;
+    var before = levelInfo(r.total - r.xp), after = levelInfo(r.total);
+    var up = after.level > before.level;
+    var e = exig();
+    var note = r.note === "plafond_jour" ? "Séance notée, sans XP : " + (e.parJour === 1 ? "une séance par jour rapporte" : e.parJour + " séances par jour rapportent") + " des points. Repose-toi !"
+      : r.note === "plafond_semaine" ? "Séance notée, sans XP : les " + e.parSemaine + " séances payées de la semaine sont faites. Lundi, ça repart."
+      : null;
+    return '<div class="screen resultat">' +
+      '<div class="spacer"></div>' +
+      '<div class="xp-pop ' + (r.xp ? "" : "zero") + '">+' + r.xp + ' XP</div>' +
+      (up ? '<div class="card jaune tilt-r center level-up"><p class="tag bleu" style="margin:0 0 6px">Niveau ' + after.level + '</p><h2 style="margin:0">' + esc(titre(after.level)) + '</h2></div>' : "") +
+      '<div class="card"><div class="niveau-ligne"><div class="niveau-rond">' + after.level + '</div><div style="flex:1">' +
+      '<b class="niveau-titre">' + esc(titre(after.level)) + '</b>' +
+      '<div class="jauge xp"><i id="xp-barre" data-to="' + Math.max(3, Math.round(100 * after.into / after.need)) + '" style="width:' + (up ? 3 : Math.max(3, Math.round(100 * before.into / before.need))) + '%"></i></div>' +
+      '<p class="muted" style="margin:4px 0 0">' + after.into + ' / ' + after.need + ' XP</p></div></div></div>' +
+      (note ? '<div class="card jaune"><p style="margin:0">' + esc(note) + '</p></div>' : '<p class="center fin-phrase">' + esc(r.phrase) + '</p>') +
+      '<div class="spacer"></div>' +
+      '<button class="btn" data-action="closeResult">Au vestiaire</button></div>';
+  }
+
+  // Historique : mes dernières séances (on peut effacer une erreur)
+  function screenHistorique() {
+    var list = S.acts.slice(0, 30);
+    return '<button class="lien" style="align-self:flex-start;padding-left:0" data-action="goto" data-to="#/moi">← Retour</button>' +
+      '<h1>Mes séances</h1>' +
+      (list.length ? '<div class="choix">' + list.map(function (a) {
+        var d = new Date(a.done_at);
+        var jour = d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" });
+        return '<div class="card histo">' + pilTag(a.pillar) +
+          '<div class="histo-txt"><b>' + esc(a.title) + '</b><span class="muted">' + esc(jour) + ' · ' + a.minutes + ' min' +
+          (a.distance_km ? ' · ' + String(a.distance_km).replace(".", ",") + ' km' : "") + (a.kind === "courte" ? " · courte" : "") + '</span></div>' +
+          '<b class="histo-xp">+' + a.xp + '</b>' +
+          '<button class="rond petit" data-action="delAct" data-id="' + a.id + '" aria-label="Effacer">✕</button></div>';
+      }).join("") + '</div>' : '<div class="card"><p style="margin:0"><b>Rien pour l\'instant.</b> Le canapé mène 1-0.</p></div>');
   }
 
   /* =========================================================
@@ -773,10 +1371,10 @@
     },
     removeMember: function (el) {
       var m = S.members.filter(function (x) { return x.user_id === el.dataset.user; })[0];
-      if (!confirm("Retirer " + (m ? m.profile.pseudo : "ce joueur") + " de l'équipe ?")) return;
+      if (!confirm("Retirer " + (m ? m.profile.pseudo : "cette personne") + " de l'équipe ?")) return;
       return busy(el, function () {
         return sb.from("team_members").delete().eq("team_id", S.team.id).eq("user_id", el.dataset.user)
-          .then(ok).then(function () { S.draft.openMember = null; toast("Joueur retiré."); return reload(); });
+          .then(ok).then(function () { S.draft.openMember = null; toast("C'est fait, retiré de l'équipe."); return reload(); });
       });
     },
     renameTeam: function (el) {
@@ -787,11 +1385,148 @@
           .then(ok).then(function () { toast("Équipe renommée."); return reload(); });
       });
     },
+    newCoachCode: function (el) {
+      if (!confirm("Créer un nouveau code coach ? L'ancien ne marchera plus.")) return;
+      return busy(el, function () {
+        return sb.rpc("regenerate_coach_code", { p_team: S.team.id }).then(ok)
+          .then(function () { toast("Nouveau code coach prêt."); return reload(); });
+      });
+    },
     newCode: function (el) {
       if (!confirm("Créer un nouveau code ? L'ancien ne marchera plus.")) return;
       return busy(el, function () {
         return sb.rpc("regenerate_invite_code", { p_team: S.team.id }).then(ok)
           .then(function () { toast("Nouveau code prêt."); return reload(); });
+      });
+    },
+
+    // --- Séances et XP (palier 2) ---
+    back: function () { if (history.length > 1) history.back(); else location.hash = "#/seances"; },
+    filtre: function (el) { S.draft.filtre = el.dataset.v; render(); },
+    flemme: function () { S.draft.flemme = !S.draft.flemme; render(); },
+    report: function () {
+      store.set("report." + S.user.id, todayKey());
+      S.draft.flemme = false;
+      toast("Reporté à demain. Le canapé jubile.");
+      render();
+    },
+    startSession: function (el) {
+      if (S.p2missing) { toast("Mise à jour de la base à faire.", true); return; }
+      var p = { id: el.dataset.id, court: el.dataset.court === "1" };
+      if (S.checkins[S.user.id]) { startRun(p.id, p.court); return; }
+      S.draft = { pending: p };    // d'abord la forme du jour
+      render();
+    },
+    cancelStart: function () { S.draft = {}; render(); },
+    checkin: function (el) {
+      var v = Number(el.dataset.v);
+      return busy(el, function () {
+        return sb.rpc("checkin", { p_team: S.team.id, p_fatigue: v }).then(ok).then(function () {
+          S.checkins[S.user.id] = { user_id: S.user.id, fatigue: v };
+          var p = S.draft.pending;
+          if (v >= 4 && !p.court) { p.fatigue = true; render(); return; }
+          startRun(p.id, p.court);
+        });
+      });
+    },
+    goFatigue: function (el) {
+      var p = S.draft.pending, mode = el.dataset.mode;
+      if (mode === "court") startRun(p.id, true);
+      else if (mode === "mobilite") startRun(suggestion().id, false);
+      else startRun(p.id, p.court);
+    },
+    vracAsk: function () { S.draft = { vrac: true }; render(); },
+    vracCancel: function () { S.draft = {}; render(); },
+    vracOn: function (el) {
+      return busy(el, function () {
+        return sb.rpc("set_unavailable", { p_team: S.team.id, p_on: true }).then(ok).then(function () {
+          S.draft = {}; toast("Pause activée. Soigne-toi.");
+          if (location.hash !== "#/seance") location.hash = "#/seance";
+          return reload();
+        });
+      });
+    },
+    vracOff: function (el) {
+      return busy(el, function () {
+        return sb.rpc("set_unavailable", { p_team: S.team.id, p_on: false }).then(ok).then(function () {
+          toast("Bon retour ! Vas-y doucement."); return reload();
+        });
+      });
+    },
+    pauseRun: function () {
+      var r = S.run, now = Date.now();
+      if (r.pausedAt) { r.paused += now - r.pausedAt; r.stepStart += now - r.pausedAt; r.pausedAt = null; garderEcranAllume(); }
+      else r.pausedAt = now;
+      render();
+    },
+    skipRun: function () { nextStep(true); if (S.run && !S.run.fini) render(); else render(); },
+    stopRun: function () {
+      var r = S.run, part = activeSec() / r.plannedSec;
+      if (part >= 0.5) {
+        if (!confirm("Arrêter ici ? Tu as fait plus de la moitié : elle compte en version courte.")) return;
+        finishRun(true); render(); return;
+      }
+      if (!confirm("Arrêter la séance ? Elle ne comptera pas.")) return;
+      clearInterval(tickTimer); tickTimer = null; lacherEcran();
+      S.run = null; render();
+    },
+    saveRun: function (el) {
+      var r = S.run, v = Number(el.dataset.v);
+      return busy(el, function () {
+        return sb.rpc("log_activity", {
+          p_team: S.team.id, p_kind: r.kind, p_session: r.seance.id, p_pillar: r.seance.pilier, p_title: r.seance.nom,
+          p_minutes: Math.max(1, Math.round(activeSec() / 60)), p_distance: null, p_ressenti: v
+        }).then(function (res) {
+          if (res.error && /DOUBLON/.test(res.error.message || "")) { S.run = null; toast("Déjà enregistrée, c'est bon !"); return reload(); }
+          var data = ok(res);
+          S.run = null;
+          S.result = { xp: data.xp, note: data.note, total: data.total, phrase: FIN_PHRASES[Math.floor(Math.random() * FIN_PHRASES.length)] };
+          return reload();
+        });
+      });
+    },
+    closeResult: function () { S.result = null; location.hash = "#/vestiaire"; render(); },
+    libreSet: function (el) {
+      var d = S.draft, k = el.dataset.k, v = el.dataset.v;
+      var typed = document.querySelector('input[name="minutes"]');
+      d.dureeTapee = typed ? typed.value : d.dureeTapee;
+      if (k === "duree" || k === "ressenti") v = Number(v);
+      d[k] = v;
+      if (k === "sport") { var x = LIBRES.filter(function (l) { return l[0] === v; })[0]; d.pilier = x && x[1]; }
+      if (k === "duree") d.dureeTapee = "";
+      render();
+    },
+    regSet: function (el) {
+      var r = S.draft.reg, k = el.dataset.k, v = el.dataset.v;
+      if (k === "exigence") r.exigence = v;
+      if (k === "match") r.match = v ? Number(v) : null;
+      if (k === "days") { var j = Number(v), i = r.days.indexOf(j); if (i >= 0) r.days.splice(i, 1); else r.days.push(j); r.days.sort(); }
+      var y = window.scrollY; render(); window.scrollTo(0, y);
+    },
+    saveReglages: function (el) {
+      var r = S.draft.reg;
+      return busy(el, function () {
+        return sb.rpc("set_team_settings", { p_team: S.team.id, p_exigence: r.exigence, p_training_days: r.days, p_match_day: r.match })
+          .then(ok).then(function () {
+            S.draft = {}; toast("C'est réglé.");
+            if (location.hash === "#/coach/reglages") location.hash = "#/coach";
+            return reload();
+          });
+      });
+    },
+    weekMatch: function (el) {
+      var v = el.dataset.v ? Number(el.dataset.v) : null;
+      return busy(el, function () {
+        return sb.rpc("set_week_match", { p_team: S.team.id, p_day: v }).then(ok).then(function () {
+          toast(v ? "Match " + JOURS[v].toLowerCase() + ", c'est noté." : "Pas de match cette semaine, c'est noté.");
+          var y = window.scrollY; return reload().then(function () { window.scrollTo(0, y); });
+        });
+      });
+    },
+    delAct: function (el) {
+      if (!confirm("Effacer cette séance ? Ses XP partent avec.")) return;
+      return busy(el, function () {
+        return sb.from("activities").delete().eq("id", el.dataset.id).then(ok).then(function () { toast("Séance effacée."); return reload(); });
       });
     }
   };
@@ -831,10 +1566,12 @@
     },
     profile: function (f) {
       var pseudo = f.pseudo.value.trim();
-      if (pseudo.length < 2) { toast("Pseudo : 2 lettres minimum.", true); return; }
+      var prenom = f.first_name.value.trim();
+      if (pseudo.length < 2) { toast("Surnom : 2 lettres minimum.", true); return; }
+      if (!prenom) { toast("Ton prénom, s'il te plaît.", true); return; }
       if (!S.draft.avatar) { toast("Choisis ta tête !", true); return; }
       var editing = !!S.profile;
-      return sb.from("profiles").upsert({ id: S.user.id, pseudo: pseudo.slice(0, 20), avatar: AV.code(AV.parse(S.draft.avatar)), updated_at: new Date().toISOString() })
+      return sb.from("profiles").upsert({ id: S.user.id, pseudo: pseudo.slice(0, 20), first_name: prenom.slice(0, 30), avatar: AV.code(AV.parse(S.draft.avatar)), updated_at: new Date().toISOString() })
         .then(ok).then(function () {
           S.draft = {};
           if (editing) { location.hash = "#/moi"; toast("Profil enregistré."); }
@@ -856,7 +1593,30 @@
       if (code.length !== 6) { toast("Le code fait 6 caractères.", true); return; }
       return sb.rpc("join_team", { p_code: code }).then(ok).then(function (res) {
         store.del("code"); store.del("intent");
-        toast("Bienvenue chez " + res.team_name + " !");
+        toast(res.role === "coach" ? "Bienvenue coach, chez " + res.team_name + " !" : "Bienvenue chez " + res.team_name + " !");
+        return reload();
+      });
+    },
+    // Saisie libre (palier 2)
+    libre: function (f) {
+      var d = S.draft;
+      var typed = f.minutes.value.trim();
+      var min = typed ? Math.round(Number(typed.replace(",", "."))) : d.duree;
+      if (!d.sport) { toast("Dis ce que tu as fait.", true); return; }
+      if (!d.pilier) { toast("Choisis cardio, renfo ou mobilité.", true); return; }
+      if (!min || isNaN(min) || min < 5 || min > 300) { toast("Durée entre 5 et 300 minutes.", true); return; }
+      var dist = null;
+      if (f.distance && f.distance.value.trim()) {
+        dist = Math.round(Number(f.distance.value.trim().replace(",", ".")) * 100) / 100;
+        if (isNaN(dist) || dist <= 0 || dist > 100) { toast("Distance entre 0 et 100 km.", true); return; }
+      }
+      if (!d.ressenti) { toast("Dis comment c'était.", true); return; }
+      return sb.rpc("log_activity", {
+        p_team: S.team.id, p_kind: "libre", p_session: null, p_pillar: d.pilier, p_title: d.sport,
+        p_minutes: min, p_distance: dist, p_ressenti: d.ressenti
+      }).then(ok).then(function (data) {
+        S.draft = {};
+        S.result = { xp: data.xp, note: data.note, total: data.total, phrase: FIN_PHRASES[Math.floor(Math.random() * FIN_PHRASES.length)] };
         return reload();
       });
     },
@@ -913,9 +1673,11 @@
 
   // Quelle étape d'inscription reste-t-il à faire ? (null = tout est fait)
   function pendingStep() {
-    if (!S.profile) return "profil";
+    if (!S.profile || !S.profile.first_name) return "profil";   // les comptes d'avant la 1.2 donnent leur prénom
     if (!S.team) return "equipe";
     if (S.draft.justCreated && !S.draft.shareDone) return "partage";
+    // Le coach principal règle exigence et calendrier une fois (palier 2)
+    if (S.isAdmin && !S.p2missing && S.cfg && !S.cfg.settings_at) return "calendrier";
     if (!S.priv || !S.priv.level) return "niveau";
     if (!S.health && !store.get("health." + S.user.id)) return "sante";
     var ns = notifStatus();
@@ -941,23 +1703,42 @@
       if (step === "profil") html = screenProfile(false);
       else if (step === "equipe") html = screenTeam();
       else if (step === "partage") html = screenShareCode();
+      else if (step === "calendrier") { html = screenReglages(true); accent = "var(--jaune)"; }
       else if (step === "niveau") html = screenQuestion();
       else if (step === "sante") html = screenHealth(false);
       else if (step === "notifs") html = screenNotifs();
+      // Palier 2 : séance en cours, écran des XP, en vrac, forme du jour (par-dessus tout le reste)
+      else if (S.run) { html = screenRun(); accent = "var(--" + SE.PILIERS[S.run.seance.pilier].couleur + ")"; }
+      else if (S.result) { html = screenResult(); accent = "var(--jaune)"; }
+      else if (S.draft.vrac) { html = screenVrac(); accent = "var(--bleu)"; }
+      else if (S.draft.pending) html = S.draft.pending.fatigue ? screenFatigue() : screenCheckin();
       else if (hash === "#/coach" && S.role === "coach") { html = screenCoach(); accent = "var(--bleu)"; }
+      else if (hash === "#/coach/reglages" && S.role === "coach" && !S.p2missing) { html = screenReglages(false); accent = "var(--jaune)"; }
       else if (hash === "#/moi/profil") html = screenProfile(true);
       else if (hash === "#/moi/sante") { html = screenHealth(true); accent = "var(--jaune)"; }
       else {
         var tabId = hash.replace("#/", "");
+        var body = null;
+        // Les sous-écrans du palier 2 gardent la barre d'onglets
+        if (!S.p2missing) {
+          if (hash === "#/seances") { tabId = "seance"; body = screenCatalogue(); }
+          else if (hash === "#/seance/libre") { tabId = "seance"; body = screenLibre(); }
+          else if (hash.indexOf("#/seance/") === 0) { tabId = "seance"; body = screenDetail(decodeURIComponent(hash.slice(9))); }
+          else if (hash === "#/moi/historique") { tabId = "moi"; body = screenHistorique(); }
+        }
         var tab = TABS.filter(function (t) { return t.id === tabId; })[0] || TABS[0];
-        var body = { vestiaire: tabVestiaire, seance: tabSeance, defis: tabDefis, moi: tabMoi }[tab.id]();
+        if (body === null) body = { vestiaire: tabVestiaire, seance: tabSeance, defis: tabDefis, moi: tabMoi }[tab.id]();
         accent = tab.accent;
         html = topbar() + '<main class="screen with-tabs">' + body + '</main>' + tabbar(tab.id);
       }
     }
     document.documentElement.style.setProperty("--accent", accent);
+    document.documentElement.setAttribute("data-accent", accent.replace(/var\(--|\)/g, ""));
     app.innerHTML = html;
     window.scrollTo(0, 0);
+    // Écran des XP : la barre se remplit sous les yeux
+    var bar = document.getElementById("xp-barre");
+    if (bar) setTimeout(function () { bar.style.width = bar.dataset.to + "%"; }, 400);
   }
 
   window.addEventListener("hashchange", function () {

@@ -250,3 +250,118 @@ label.champ { display: flex; flex-direction: column; gap: 6px; font-weight: 800;
 }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---------- Version 1.2 : surnom + prénom, coach adjoint ---------- */
+.prenom { color: var(--gris); font-weight: 700; }
+.noms { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.noms li { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.noms .avatar-svg { width: 28px; height: 28px; }
+.card.bleu-clair { background: #DCE4FF; }
+
+/* =====================================================================
+   PALIER 2 : séances, chrono, XP
+   ===================================================================== */
+
+/* ---------- Les petits bonshommes (schémas d'exercices) ---------- */
+.figure { display: block; height: auto; flex-shrink: 0; }
+.figure .sol { stroke: var(--noir); stroke-width: 3; stroke-linecap: round; }
+.figure .deco { stroke: var(--noir); stroke-width: 3; fill: none; stroke-linecap: round; }
+.figure polyline, .figure path.t { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 6; }
+.figure .pres, .figure .t { stroke: var(--noir); }
+.figure .loin { stroke: #A39B8D; }
+.figure .tete { fill: var(--orange); stroke: var(--noir); stroke-width: 3; }
+/* Deux poses qui alternent : effet "dessin animé" */
+.figure.anime .pose-b { animation: poseB 1.4s steps(1) infinite; }
+.figure.anime .pose-a { animation: poseA 1.4s steps(1) infinite; }
+@keyframes poseA { 0% { opacity: 1; } 50% { opacity: 0; } }
+@keyframes poseB { 0% { opacity: 0; } 50% { opacity: 1; } }
+
+/* ---------- Niveau et XP ---------- */
+.niveau-ligne { display: flex; align-items: center; gap: 14px; }
+.niveau-rond {
+  width: 58px; height: 58px; flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+  font-family: var(--titre); font-size: 28px; background: var(--jaune); border: var(--bord); border-radius: 50%;
+  box-shadow: var(--ombre-petite);
+}
+.niveau-titre { font-family: var(--titre); font-weight: 400; font-size: 19px; display: block; margin-bottom: 6px; }
+.jauge.xp > i { background: var(--jaune); transition: width 1.1s cubic-bezier(.2, .8, .2, 1); }
+.jauge.cardio > i { background: var(--orange); }
+.jauge.renfo > i { background: var(--bleu); }
+.jauge.mobilite > i { background: var(--jaune); }
+.tag.niv { font-size: 11px; padding: 1px 7px; vertical-align: 1px; }
+
+/* ---------- Carte "séance du jour" et catalogue ---------- */
+.suggestion h2 { font-size: 30px; margin-top: 4px; }
+.card.bleu .tag.blanc, .card.bleu .tag { color: var(--noir); }
+.card.bleu .muted { color: #E3E9FF; }
+.seance-item {
+  display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 14px 16px; background: var(--blanc);
+  border: var(--bord); border-radius: var(--rayon); box-shadow: var(--ombre-petite); cursor: pointer;
+}
+.seance-item b { font-family: var(--titre); font-weight: 400; font-size: 19px; }
+.seance-item .meta { margin-top: 4px; }
+.exos { display: flex; flex-direction: column; gap: 12px; }
+.card.exo { display: flex; gap: 12px; align-items: center; padding: 10px 14px 10px 6px; }
+.card.exo ul, .liste { margin: 4px 0 0; padding-left: 18px; font-size: 15px; }
+.emoji-big { font-size: 26px; vertical-align: -4px; margin-right: 6px; }
+
+/* ---------- La séance guidée (plein écran) ---------- */
+.run { gap: 12px; background: var(--creme); }
+.run.repos, .run.pret { background: var(--jaune); }
+.run-haut { display: flex; align-items: center; gap: 12px; }
+.run-prog { flex: 1; display: flex; flex-direction: column; gap: 4px; font-weight: 800; font-size: 14px; }
+.run-prog .jauge { height: 12px; }
+.rond {
+  width: 44px; height: 44px; flex-shrink: 0; border: var(--bord); border-radius: 50%; background: var(--blanc);
+  font-weight: 800; font-size: 18px; cursor: pointer; box-shadow: var(--ombre-petite);
+}
+.rond.petit { width: 34px; height: 34px; font-size: 14px; box-shadow: none; }
+.run-titre { font-size: 38px; margin: 6px 0 0; }
+.run-precision { margin: -4px 0 0; font-weight: 800; font-size: 18px; }
+.run-centre { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.run-centre .figure { width: 52%; max-width: 230px; background: var(--blanc); border: var(--bord); border-radius: var(--rayon); box-shadow: var(--ombre); }
+.chrono-box { position: relative; width: 44%; max-width: 180px; aspect-ratio: 1; }
+.anneau { width: 100%; height: 100%; transform: rotate(-90deg); }
+.anneau circle { fill: none; stroke-width: 12; }
+.anneau .fond { stroke: var(--blanc); }
+.anneau .plein { stroke: var(--accent); stroke-linecap: round; }
+.run.repos .anneau .plein, .run.pret .anneau .plein { stroke: var(--noir); }
+.chrono {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-family: var(--titre); font-size: 46px; font-variant-numeric: tabular-nums;
+}
+.consignes { margin: 0; padding-left: 20px; font-weight: 700; font-size: 17px; display: flex; flex-direction: column; gap: 4px; }
+.run-boutons .btn { min-height: 52px; font-size: 16px; }
+.run.fin .confetti { font-size: 64px; animation: rebond .6s infinite alternate ease-in-out; }
+
+/* ---------- Écran des XP gagnés ---------- */
+.resultat { text-align: center; }
+.resultat .card { text-align: left; }
+.xp-pop {
+  font-family: var(--titre); font-size: 76px; line-height: 1; align-self: center;
+  background: var(--orange); border: var(--bord); border-radius: 18px; padding: 10px 24px; box-shadow: var(--ombre);
+  transform: rotate(-3deg); animation: xpPop .7s cubic-bezier(.2, 1.6, .4, 1) both;
+}
+.xp-pop.zero { background: var(--blanc); font-size: 56px; }
+@keyframes xpPop { from { transform: scale(.2) rotate(-20deg); opacity: 0; } to { transform: scale(1) rotate(-3deg); opacity: 1; } }
+.level-up { animation: xpPop .7s .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+.fin-phrase { font-family: var(--titre); font-size: 22px; margin: 0; }
+
+/* ---------- Historique ---------- */
+.card.histo { display: flex; align-items: center; gap: 10px; padding: 12px; }
+.histo-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.histo-txt b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.histo-xp { font-family: var(--titre); font-weight: 400; }
+
+/* Sur les écrans à accent bleu, le texte des boutons passe en blanc (lisibilité) */
+html[data-accent="bleu"] .chip.on,
+html[data-accent="bleu"] .choix > button.on,
+html[data-accent="bleu"] .btn:not(.secondaire):not(.jaune):not(.whatsapp):not(.danger):not(.bleu) { color: var(--blanc); }
+.btn.orange { background: var(--orange); color: var(--noir) !important; }
+
+/* ---------- Exigence et calendrier (coach) ---------- */
+.exig-nom { font-family: var(--titre); font-weight: 400; font-size: 20px; }
+.exig-detail { font-weight: 600; font-size: 15px; }
+.chips.jours { gap: 8px; }
+.chips.jours .chip { padding: 8px 12px; font-size: 15px; }
+.jour-banniere { margin: -8px 0 0; padding: 10px 14px; background: var(--jaune); border: var(--bord); border-radius: 12px; font-size: 16px; }

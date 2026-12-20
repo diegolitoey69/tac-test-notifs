@@ -1,6 +1,6 @@
-# TAC, palier 1.1 : mise en ligne pas à pas
+# TAC, palier 1.2 : mise en ligne pas à pas (première installation)
 
-Version 1.1 = le palier 1 avec le nouveau logo et les têtes personnalisables.
+Tu as déjà installé une version précédente ? Suis plutôt **MISE-A-JOUR-1.2.md**, c'est plus court.
 
 Temps total : environ 20 minutes. Fais les étapes dans l'ordre.
 
@@ -16,6 +16,7 @@ La base de données, c'est le grand cahier où l'appli note les comptes, les éq
 4. Ouvre le fichier `supabase/palier1.sql`, copie **tout** son contenu, colle-le dans la grande zone blanche.
 5. Clique sur **Run** (en bas à droite).
 6. Tu dois voir **Success. No rows returned**. C'est bon signe : la base est prête.
+7. Recommence les étapes 3 à 6 avec le fichier `supabase/palier2.sql` (séances et XP). Toujours **palier1** d'abord, **palier2** ensuite.
 
 > Si Supabase affiche un avertissement sur une "opération destructive", tu peux confirmer : le script ne supprime aucune donnée.
 > Tu peux relancer ce script sans risque si tu as un doute.
@@ -45,7 +46,7 @@ Sert au lien "Mot de passe oublié" : Supabase doit savoir où renvoyer le joueu
 
 GitHub, c'est le classeur en ligne où vit le code. Cloudflare le lit et met le site à jour tout seul.
 
-1. Dézippe `tac-palier1-1.zip` sur ton ordinateur. Tu obtiens un dossier `tac`.
+1. Dézippe `tac-palier1-2.zip` sur ton ordinateur. Tu obtiens un dossier `tac`.
 2. Sur **github.com**, ouvre ton dépôt `tac-test-notifs`.
 3. Clique sur **Add file**, puis **Upload files**.
 4. Ouvre le dossier `tac`, sélectionne **tout son contenu** (pas le dossier lui-même), et glisse-le dans la page GitHub. Les sous-dossiers (`css`, `js`, `img`, `icons`, `vendor`, `supabase`) doivent apparaître dans la liste.
@@ -85,7 +86,8 @@ Dis-moi à chaque étape ce qui marche ou bloque, avec une capture d'écran si p
 
 - Comptes coach et joueurs (email + mot de passe).
 - Création d'équipe, code d'invitation partageable sur WhatsApp, nouveau code possible.
-- Pseudo + tête personnalisable : 4 teints, 14 coupes, 6 couleurs, 5 barbes, 4 expressions, 3 fonds. Bouton « Au hasard ».
+- Surnom + prénom (visibles par toute l'équipe) + tête drôle à composer : 4 teints, 14 coupes, 8 couleurs, 7 barbes et moustaches, 4 expressions, 3 fonds. Bouton « Au hasard ».
+- Un coach principal (celui qui crée l'équipe) et des coachs adjoints, qui entrent avec un code coach séparé.
 - Nouveau logo TAC (icône de l'appli) et logo Tous au charbon sur l'accueil.
 - Niveau Reprise / Régulier / Confirmé via 4 questions, modifiable par le coach.
 - Taille et poids facultatifs, avec accord du joueur, visibles du coach seul, effaçables.
