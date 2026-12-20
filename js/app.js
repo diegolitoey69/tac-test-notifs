@@ -978,7 +978,8 @@
         '<p style="margin:8px 0 0">' + pilTag(s.pilier) + ' <span class="tag blanc">' + SE.minutes(s, lv) + ' min</span>' + (s.dehors ? ' <span class="tag blanc">Dehors</span>' : "") + '</p></div>' +
         (reporte ? '<p class="muted center" style="margin:0">Reportée à demain… mais rien ne t\'empêche aujourd\'hui.</p>' : "") +
         '<button class="btn" data-action="startSession" data-id="' + s.id + '">C\'est parti</button>' +
-        '<div class="row"><button class="lien" data-action="goto" data-to="#/seance/' + s.id + '">Voir le détail</button><button class="lien" data-action="flemme">J\'ai la flemme</button></div>';
+        '<div class="liens-seance"><button class="lien" data-action="goto" data-to="#/seance/' + s.id + '">Voir le détail</button>' +
+        '<button class="lien" data-action="flemme">J\'ai la flemme</button><button class="lien" data-action="vracAsk">Je suis en vrac</button></div>';
     }
     return '<h1>Séance</h1>' +
       (jour ? '<p class="jour-banniere"><b>' + esc(jour.titre) + '.</b> ' + esc(jour.ligne) + '</p>' : "") +
@@ -986,8 +987,7 @@
       '<div class="choix">' +
       '<button data-action="goto" data-to="#/seances">📋 Choisir une autre séance</button>' +
       '<button data-action="goto" data-to="#/seance/libre">✍️ J\'ai fait autre chose <span class="muted">· footing, muscu, sport…</span></button>' +
-      '</div>' +
-      '<button class="lien" data-action="vracAsk">🤕 Je suis en vrac</button>';
+      '</div>';
   }
 
   // Le catalogue des séances, filtré par pilier
@@ -1108,7 +1108,8 @@
     var s = SE.get(id);
     var steps = SE.etapes(s, myLevel(), court);
     var now = Date.now();
-    S.run = { seance: s, court: !!court, steps: steps, i: 0, stepStart: now, startedAt: now, pausedAt: null, paused: 0,
+    // On démarre en pause sur l'écran « Prépare-toi » : le joueur lit la consigne, puis touche « C'est parti »
+    S.run = { seance: s, court: !!court, steps: steps, i: 0, stepStart: now, startedAt: now, pausedAt: now, paused: 0, attente: true,
               plannedSec: steps.reduce(function (a, x) { return a + x.sec; }, 0), lastBip: null, fini: false };
     S.draft = {};
     try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.resume) audioCtx.resume(); } catch (e) { audioCtx = null; }
@@ -1184,27 +1185,42 @@
     for (var j = r.i + 1; j < r.steps.length; j++) { if (r.steps[j].type === "go") { next = r.steps[j]; break; } }
     var gos = r.steps.filter(function (x) { return x.type === "go"; }).length;
     var done = r.steps.slice(0, r.i + (go ? 1 : 0)).filter(function (x) { return x.type === "go"; }).length;
-    var head = st.type === "pret" ? "Prépare-toi" : st.type === "repos" ? "Repos" : ex.nom;
     var shown = st.type === "repos" && next ? next : st;
     var shownEx = SE.EXERCICES[shown.ex];
-    return '<div class="screen run ' + st.type + '">' +
-      '<div class="run-haut"><button class="rond" data-action="stopRun" aria-label="Arrêter">✕</button>' +
+    var haut = '<div class="run-haut"><button class="rond" data-action="stopRun" aria-label="Arrêter">✕</button>' +
       '<div class="run-prog"><div class="jauge"><i style="width:' + Math.round(100 * done / gos) + '%"></i></div>' +
-      '<span>' + done + '/' + gos + (st.tours > 1 ? ' · tour ' + st.tour + '/' + st.tours : "") + '</span></div></div>' +
-      '<h1 class="run-titre">' + esc(head) + '</h1>' +
-      (go && st.precision ? '<p class="run-precision">' + esc(st.precision) + '</p>' : "") +
-      (!go ? '<p class="run-precision">' + (st.type === "pret" ? "On commence par : " : "Ensuite : ") + '<b>' + esc(shownEx.nom) + '</b>' + (shown.precision ? " (" + esc(shown.precision) + ")" : "") + '</p>' : "") +
-      '<div class="run-centre">' + SE.figure(shown.ex, 170) +
-      '<div class="chrono-box"><svg viewBox="0 0 120 120" class="anneau"><circle cx="60" cy="60" r="54" class="fond"/>' +
+      '<span>' + done + '/' + gos + (st.tours > 1 ? ' · tour ' + st.tour + '/' + st.tours : "") + '</span></div></div>';
+    var chrono = '<div class="chrono-box"><svg viewBox="0 0 120 120" class="anneau"><circle cx="60" cy="60" r="54" class="fond"/>' +
       '<circle id="anneau" cx="60" cy="60" r="54" class="plein" style="stroke-dasharray:' + RING.toFixed(1) + ';stroke-dashoffset:' + ringOffset() + '"/></svg>' +
-      '<div id="chrono" class="chrono">' + fmt(Math.ceil(remaining() / 1000)) + '</div></div></div>' +
-      (go ? '<ul class="consignes">' + ex.consignes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join("") + '</ul>'
-          : '<ul class="consignes">' + shownEx.consignes.slice(0, 2).map(function (c) { return '<li>' + esc(c) + '</li>'; }).join("") + '</ul>') +
-      '<div class="spacer"></div>' +
-      (go && next ? '<p class="muted center" style="margin:0">Ensuite : ' + esc(SE.EXERCICES[next.ex].nom) + '</p>' : "") +
-      '<div class="row run-boutons">' +
+      '<div id="chrono" class="chrono">' + fmt(Math.ceil(remaining() / 1000)) + '</div></div>';
+    var boutons = '<div class="row run-boutons">' +
       '<button class="btn secondaire" data-action="pauseRun">' + (r.pausedAt ? "▶ Reprendre" : "❚❚ Pause") + '</button>' +
-      '<button class="btn secondaire" data-action="skipRun">Passer ⏭</button></div></div>';
+      '<button class="btn secondaire" data-action="skipRun">Passer ⏭</button></div>';
+
+    // EFFORT : écran orange, « À fond ! », l'exercice en grand
+    if (go) {
+      return '<div class="screen run go">' + haut +
+        '<p class="run-etat">🔥 À fond !</p>' +
+        '<h1 class="run-titre">' + esc(ex.nom) + '</h1>' +
+        (st.precision ? '<p class="run-precision">' + esc(st.precision) + '</p>' : "") +
+        '<div class="run-centre">' + SE.figure(st.ex, 170) + chrono + '</div>' +
+        '<ul class="consignes">' + ex.consignes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join("") + '</ul>' +
+        '<div class="spacer"></div>' +
+        (next ? '<p class="center run-ensuite">Ensuite : ' + esc(SE.EXERCICES[next.ex].nom) + '</p>' : "") +
+        boutons + '</div>';
+    }
+
+    // REPOS (et « Prépare-toi ») : écran bleu clair et calme, gros compte à rebours au centre
+    return '<div class="screen run ' + st.type + '">' + haut +
+      '<p class="run-etat">' + (st.type === "pret" ? "⏳ Prépare-toi" : "😮‍💨 Repos, souffle") + '</p>' +
+      '<div class="chrono-grand">' + chrono + '</div>' +
+      '<div class="card ensuite">' + SE.figure(shown.ex, 90) +
+      '<div><p class="muted" style="margin:0">' + (r.i === 0 ? "On commence par" : "Ensuite") + '</p>' +
+      '<b>' + esc(shownEx.nom) + '</b>' + (shown.precision ? '<br><span class="muted">' + esc(shown.precision) + '</span>' : "") + '</div></div>' +
+      // La consigne de l'exercice qui arrive : on la lit pendant le repos
+      '<ul class="consignes">' + shownEx.consignes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join("") + '</ul>' +
+      '<div class="spacer"></div>' +
+      (r.attente ? '<p class="center" style="margin:0;font-weight:800">Lis la consigne, puis go.</p><button class="btn" data-action="pauseRun">C\'est parti</button>' : boutons) + '</div>';
   }
 
   // L'écran des XP gagnés (après une séance guidée ou une saisie libre)
@@ -1455,7 +1471,7 @@
     },
     pauseRun: function () {
       var r = S.run, now = Date.now();
-      if (r.pausedAt) { r.paused += now - r.pausedAt; r.stepStart += now - r.pausedAt; r.pausedAt = null; garderEcranAllume(); }
+      if (r.pausedAt) { r.paused += now - r.pausedAt; r.stepStart += now - r.pausedAt; r.pausedAt = null; r.attente = false; garderEcranAllume(); }
       else r.pausedAt = now;
       render();
     },

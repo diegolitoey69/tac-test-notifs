@@ -307,7 +307,8 @@ label.champ { display: flex; flex-direction: column; gap: 6px; font-weight: 800;
 
 /* ---------- La séance guidée (plein écran) ---------- */
 .run { gap: 12px; background: var(--creme); }
-.run.repos, .run.pret { background: var(--jaune); }
+.run.go { background: var(--orange); }
+.run.repos, .run.pret { background: #DCE4FF; }
 .run-haut { display: flex; align-items: center; gap: 12px; }
 .run-prog { flex: 1; display: flex; flex-direction: column; gap: 4px; font-weight: 800; font-size: 14px; }
 .run-prog .jauge { height: 12px; }
@@ -325,7 +326,22 @@ label.champ { display: flex; flex-direction: column; gap: 6px; font-weight: 800;
 .anneau circle { fill: none; stroke-width: 12; }
 .anneau .fond { stroke: var(--blanc); }
 .anneau .plein { stroke: var(--accent); stroke-linecap: round; }
-.run.repos .anneau .plein, .run.pret .anneau .plein { stroke: var(--noir); }
+.run.go .anneau .plein { stroke: var(--noir); }
+.run.repos .anneau .plein, .run.pret .anneau .plein { stroke: var(--bleu); }
+.run-etat {
+  align-self: flex-start; margin: 4px 0 0; font-family: var(--titre); font-size: 22px; text-transform: uppercase;
+  background: var(--noir); color: var(--blanc); padding: 6px 14px; border-radius: 999px; transform: rotate(-2deg);
+}
+.run.repos .run-etat, .run.pret .run-etat { background: var(--bleu); }
+.run.go .run-prog .jauge > i { background: var(--jaune); }
+.run-ensuite { margin: 0; font-weight: 800; }
+.chrono-grand { display: flex; justify-content: center; margin: 10px 0; }
+.chrono-grand .chrono-box { width: 58%; max-width: 240px; }
+.chrono-grand .chrono { font-size: 72px; }
+.card.ensuite { display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 6px; }
+.card.ensuite b { font-family: var(--titre); font-weight: 400; font-size: 20px; }
+.liens-seance { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 0 4px; margin-top: -6px; }
+.liens-seance .lien { font-size: 15px; padding: 8px 4px; }
 .chrono {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   font-family: var(--titre); font-size: 46px; font-variant-numeric: tabular-nums;

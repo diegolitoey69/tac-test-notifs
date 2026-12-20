@@ -325,7 +325,7 @@
      ou moitié du temps quand il n'y a qu'un tour. */
   function etapes(seance, niveau, court) {
     var f = FACTEUR_NIVEAU[niveau] || 1;
-    var out = [{ type: "pret", sec: 10, ex: seance.blocs[0].exos[0][0], precision: seance.blocs[0].exos[0][2] || "" }];
+    var out = [{ type: "pret", sec: 5, ex: seance.blocs[0].exos[0][0], precision: seance.blocs[0].exos[0][2] || "" }];
     seance.blocs.forEach(function (b) {
       var tours = court && b.tours > 1 ? Math.ceil(b.tours / 2) : b.tours;
       var g = court && b.tours === 1 ? 0.5 : 1;
@@ -339,7 +339,18 @@
       }
     });
     // le repos suivi d'un autre repos ou en fin de séance ne sert à rien
-    return out.filter(function (s, i) { return !(s.type === "repos" && (!out[i + 1] || out[i + 1].type === "repos")); });
+    out = out.filter(function (s, i) { return !(s.type === "repos" && (!out[i + 1] || out[i + 1].type === "repos")); });
+    // Deux exercices qui s'enchaînent SANS repos, et le 2e est nouveau dans la séance :
+    // on glisse 5 secondes « Prépare-toi » pour lire la consigne avant le chrono.
+    var vus = {}, fin = [];
+    out.forEach(function (s, i) {
+      if (s.type === "go" && !vus[s.ex] && i > 0 && out[i - 1].type === "go") {
+        fin.push({ type: "pret", sec: 5, ex: s.ex, precision: s.precision });
+      }
+      if (s.type === "go") vus[s.ex] = true;
+      fin.push(s);
+    });
+    return fin;
   }
 
   function minutes(seance, niveau, court) {
