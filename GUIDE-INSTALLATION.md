@@ -16,7 +16,7 @@ La base de données, c'est le grand cahier où l'appli note les comptes, les éq
 4. Ouvre le fichier `supabase/palier1.sql`, copie **tout** son contenu, colle-le dans la grande zone blanche.
 5. Clique sur **Run** (en bas à droite).
 6. Tu dois voir **Success. No rows returned**. C'est bon signe : la base est prête.
-7. Recommence les étapes 3 à 6 avec le fichier `supabase/palier2.sql` (séances et XP). Toujours **palier1** d'abord, **palier2** ensuite.
+7. Recommence les étapes 3 à 6 avec le fichier `supabase/palier2.sql` (séances et XP), puis avec `supabase/palier3.sql` (notes du coach). Toujours dans l'ordre : **palier1**, **palier2**, **palier3**.
 
 > Si Supabase affiche un avertissement sur une "opération destructive", tu peux confirmer : le script ne supprime aucune donnée.
 > Tu peux relancer ce script sans risque si tu as un doute.

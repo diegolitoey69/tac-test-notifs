@@ -9,6 +9,8 @@
       moment: "activation" = la séance proposée la veille et le jour de match,
       moment: "recup" = celle du lendemain de match,
       leger: true = assez douce pour un jour d'entraînement.
+      cognitive: true = mobilité cognitive (réflexes, coordination, concentration).
+      moment: "apres" = retour au calme proposé juste après une séance renfo ou cardio.
 
    Pour AJOUTER une séance : copie une séance de la liste SEANCES, change son
    "id" (unique, ex. "C8"), son nom et ses exercices. C'est tout.
@@ -232,6 +234,28 @@
     balancier_jambe: { nom: "Balancier de jambe", consignes: ["En appui, balance une jambe.", "Avant-arrière, de plus en plus haut.", "Change de jambe à la moitié."],
       poses: [[60, 54, 0, [110, 110], [180, 180], [70, 75], [180, 180]],
               [60, 54, 5, [110, 110], [180, 180], [215, 220], [180, 180]]] },
+    // ---------- Mobilité cognitive (réflexes, coordination, concentration) ----------
+    // "signaux" : l'appli affiche un signal au hasard toutes les 2 secondes environ, le joueur réagit.
+    reflexe_fleches: { nom: "Flèches du défenseur", signaux: ["⬅️", "➡️", "⬆️", "⬇️"],
+      consignes: ["Position défensive, fesses basses.", "⬅️ ➡️ : pas chassé dans le sens de la flèche.", "⬆️ : saute. ⬇️ : touche le sol."],
+      poses: [[60, 54, 0, [110, 150], [250, 210], [148, 178], [212, 182], { dx: -6 }],
+              [60, 54, 0, [110, 150], [250, 210], [160, 172], [200, 188], { dx: 6 }]] },
+    reflexe_couleurs: { nom: "Couleurs réflexe", signaux: ["🟠", "🔵", "🟡"],
+      consignes: ["Debout, sur l'avant des pieds.", "🟠 : main droite au sol. 🔵 : main gauche au sol.", "🟡 : saute, bras en l'air."],
+      poses: [[60, 54, 0, [180, 180], [180, 180], [180, 180], [180, 180]]] },
+    chiffres_sauts: { nom: "Chiffres et sauts", signaux: ["1", "2", "3", "4"],
+      consignes: ["Lis le chiffre.", "Fais autant de petits sauts.", "En même temps, montre le chiffre avec la main gauche."],
+      poses: [[60, 54, 0, [170, 170], [190, 190], [180, 180], [182, 180]],
+              [60, 54, 0, [170, 170], [190, 190], [180, 180], [182, 180], { air: 6 }]] },
+    equilibre_calcul: { nom: "Équilibre et calcul", consignes: ["Sur un pied, genou souple.", "Compte à voix haute depuis 100 en enlevant 3 : 97, 94, 91…", "Tu perds l'équilibre ? Repars, sans t'énerver."],
+      poses: [[60, 54, 0, [120, 150], [240, 210], [120, 200], [180, 180]]] },
+    coude_genou: { nom: "Coude-genou croisés", consignes: ["Coude droit vers genou gauche, puis l'inverse.", "Lentement d'abord, puis accélère.", "Dos droit, regard devant."],
+      poses: [[60, 54, 10, [150, 30], [200, 170], [100, 190], [180, 180]],
+              [60, 54, 10, [200, 170], [150, 30], [180, 180], [100, 190]]] },
+    pas_croises: { nom: "Pas croisés", consignes: ["Déplace-toi de côté en croisant devant, puis derrière.", "Les hanches tournent, les épaules restent face à l'avant.", "Change de sens à la moitié."],
+      poses: [[60, 54, 0, [120, 150], [240, 210], [165, 180], [200, 180], { dx: -6 }],
+              [60, 54, 0, [120, 150], [240, 210], [200, 180], [160, 180], { dx: 6 }]] },
+
     respiration: { nom: "Respiration au sol", consignes: ["Allongé sur le dos.", "Inspire par le nez, souffle long.", "Relâche tout."],
       poses: [[60, 54, 270, [200, 160], [202, 162], [90, 90], [92, 92]]] }
   };
@@ -307,7 +331,27 @@
     { id: "M6", pilier: "mobilite", nom: "Échauffement avant entraînement", accroche: "Arrive à l'entraînement déjà prêt.", leger: true,
       blocs: [{ tours: 1, repos: 5, exos: [["marche", 60, "marche ou trottine"], ["cercles_bras", 45], ["balancier_jambe", 45, "jambe gauche"], ["balancier_jambe", 45, "jambe droite"], ["fentes", 60], ["fentes_laterales", 60], ["cheville_mur", 40, "jambe gauche"], ["cheville_mur", 40, "jambe droite"], ["talons_fesses", 40], ["montees_genoux", 40], ["pas_chasses", 45], ["skipping", 20]] }] },
     { id: "M7", pilier: "mobilite", nom: "Le grand étirement", accroche: "20 minutes de calme. Le canapé a perdu.", leger: true,
-      blocs: [{ tours: 2, repos: 10, exos: [["chat_vache", 60], ["chien_tete_bas", 60], ["fente_basse", 45, "genou gauche au sol"], ["fente_basse", 45, "genou droit au sol"], ["ischios", 60], ["papillon", 60], ["cobra", 45], ["quadriceps", 40, "jambe gauche"], ["quadriceps", 40, "jambe droite"], ["respiration", 60]] }] }
+      blocs: [{ tours: 2, repos: 10, exos: [["chat_vache", 60], ["chien_tete_bas", 60], ["fente_basse", 45, "genou gauche au sol"], ["fente_basse", 45, "genou droit au sol"], ["ischios", 60], ["papillon", 60], ["cobra", 45], ["quadriceps", 40, "jambe gauche"], ["quadriceps", 40, "jambe droite"], ["respiration", 60]] }] },
+
+    // Mobilité cognitive : on bouge les articulations ET la tête (réflexes, coordination).
+    { id: "M8", pilier: "mobilite", nom: "Réflexes du défenseur", accroche: "Mobilité cognitive : l'appli donne les signaux, tu réagis.", cognitive: true, leger: true,
+      blocs: [{ tours: 1, repos: 10, exos: [["balancier_jambe", 40], ["cercles_bras", 30], ["cheville_mur", 40]] },
+              { tours: 3, repos: 20, exos: [["reflexe_fleches", 30], ["coude_genou", 30], ["reflexe_couleurs", 30]] },
+              { tours: 1, repos: 10, exos: [["fente_basse", 40, "genou gauche au sol"], ["fente_basse", 40, "genou droit au sol"], ["respiration", 45]] }] },
+    { id: "M9", pilier: "mobilite", nom: "Cerveau et chevilles", accroche: "Mobilité cognitive : équilibre, calcul et coordination.", cognitive: true, leger: true,
+      blocs: [{ tours: 2, repos: 15, exos: [["equilibre_calcul", 40, "pied gauche"], ["equilibre_calcul", 40, "pied droit"], ["chiffres_sauts", 30], ["pas_croises", 30]] },
+              { tours: 1, repos: 10, exos: [["rotation_thoracique", 40], ["squat_profond", 40], ["mollet_mur", 30, "jambe gauche"], ["mollet_mur", 30, "jambe droite"], ["respiration", 40]] }] },
+    { id: "M10", pilier: "mobilite", nom: "Le meneur lucide", accroche: "Mobilité cognitive : garder la tête claire quand ça va vite.", cognitive: true, leger: true,
+      blocs: [{ tours: 1, repos: 10, exos: [["chat_vache", 40], ["rotation_thoracique", 40]] },
+              { tours: 3, repos: 20, exos: [["reflexe_couleurs", 30], ["pas_croises", 30], ["reflexe_fleches", 30], ["chiffres_sauts", 30]] },
+              { tours: 1, repos: 10, exos: [["ischios", 45], ["papillon", 45], ["respiration", 40]] }] },
+
+    // Mobilité après l'effort : proposée juste après une séance renfo ou cardio (jamais dans le catalogue).
+    // Étirements tenus APRÈS l'effort : avant, ils feraient perdre un peu d'explosivité.
+    { id: "B1", pilier: "mobilite", nom: "Retour au calme après renfo", accroche: "8 minutes pour que les muscles se relâchent.", moment: "apres",
+      blocs: [{ tours: 1, repos: 10, exos: [["quadriceps", 40, "jambe gauche"], ["quadriceps", 40, "jambe droite"], ["ischios", 60], ["fente_basse", 40, "genou gauche au sol"], ["fente_basse", 40, "genou droit au sol"], ["papillon", 45], ["cobra", 30], ["chat_vache", 40], ["respiration", 45]] }] },
+    { id: "B2", pilier: "mobilite", nom: "Retour au calme après cardio", accroche: "8 minutes pour faire redescendre le cœur.", moment: "apres",
+      blocs: [{ tours: 1, repos: 10, exos: [["mollet_mur", 40, "jambe gauche"], ["mollet_mur", 40, "jambe droite"], ["quadriceps", 40, "jambe gauche"], ["quadriceps", 40, "jambe droite"], ["ischios", 60], ["fente_basse", 40, "genou gauche au sol"], ["fente_basse", 40, "genou droit au sol"], ["respiration", 60]] }] }
   ];
 
   var PILIERS = {

@@ -28,6 +28,7 @@ C'est un **site web qui s'installe sur l'écran d'accueil** (une "PWA"), sans é
 | `vendor/supabase.js` | Outil officiel Supabase (version 2.120.1), copié ici | **Ne pas toucher** |
 | `supabase/palier1.sql` | Création des tables et des règles de sécurité (socle) | — |
 | `supabase/palier2.sql` | Séances faites, XP, forme du jour, « en vrac » | Changer le barème XP |
+| `supabase/palier3.sql` | Notes privées du coach, XP de la mobilité | Changer les XP de la mobilité |
 | `GUIDE-INSTALLATION.md` | Mise en ligne pas à pas | — |
 
 ## Les têtes (avatars)
@@ -89,7 +90,25 @@ La sécurité est assurée **dans la base** par des règles (RLS) : même quelqu
 
 **Ne jamais** mettre dans ce dépôt la clé `secret` / `service_role` de Supabase ni le mot de passe de la base : le dépôt est public.
 
-Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (liste en tête de `supabase/palier1.sql`). Chaque palier a son fichier SQL, à lancer dans l'ordre (palier1, puis palier2...).
+Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (liste en tête de `supabase/palier1.sql`). Chaque palier a son fichier SQL, à lancer dans l'ordre (palier1, puis palier2, puis palier3...).
+
+## La mobilité (version 3.0)
+
+- La mobilité rapporte des XP **tous les jours**, en dehors des plafonds renfo/cardio : **+20 XP** pour la 1re séance de mobilité du jour, **+10** pour la 2e, puis 0 (fonction `log_activity` de `supabase/palier3.sql`).
+- Dans l'objectif de la semaine, la mobilité compte jusqu'à sa cible (fonction `compteObjectif` dans `js/app.js`) : en faire tous les jours ne remplace pas le renfo et le cardio.
+- Après une séance renfo ou cardio, l'écran de fin propose 8 min de retour au calme (séances B1 et B2 de `js/seances.js`, cachées du catalogue). Les étirements tenus se font **après** l'effort, jamais avant.
+- **Mobilité cognitive** (M8, M9, M10) : réflexes, coordination, concentration. Un exercice avec `signaux` affiche un signal au hasard toutes les 2 secondes environ (flèche, couleur, chiffre) et le joueur réagit.
+- Version courte : une séance compte en version courte (30 XP) si on l'a choisie, arrêtée, ou si on a passé plus de 40 % du temps d'**exercice**. Passer les repos ne compte pas. L'appli prévient une fois, gentiment, au moment où ça bascule.
+
+## Le tableau de bord du coach (palier 3)
+
+Dans **Espace coach**, dans cet ordre : les alertes (3 au maximum), la jauge de l'équipe pour la semaine, la carte « Match cette semaine », une ligne par joueur, puis « Qui a fait quoi » (les 10 dernières séances de l'équipe). Toucher un joueur ouvre sa **fiche** : 4 dernières semaines par pilier, forme déclarée, 10 dernières séances, notes privées, profil physique.
+
+**Feu de régularité** (fonction `feu` dans `js/app.js`) : 🔵 en vrac ; 🟢 objectif de la semaine atteint ou séance ces 4 derniers jours ; 🟠 dernière séance il y a 5 à 8 jours (ou inscrit depuis moins de 8 jours) ; 🔴 plus de 8 jours.
+
+**Alertes** (fonction `alertes`) : joueur en vrac, joueur « cramé » aujourd'hui ou fatigué deux check-ins de suite, joueur au feu rouge.
+
+Les **notes du coach** (table `coach_notes`) ne sont lisibles que par les coachs de l'équipe. Le joueur ne peut jamais les lire, même en bricolant l'appli.
 
 ## Confier l'appli à un autre outil
 
