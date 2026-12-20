@@ -51,7 +51,7 @@ end $$;
 -- ---------------------------------------------------------------------
 -- Adresse de l'appli et identifiant OneSignal (publics, comme dans js/config.js)
 create or replace function public.tac_site_url() returns text language sql immutable as
-$$ select 'https://tac-test-notifs.dpinaudeau.workers.dev/' $$;
+$$ select 'https://tous-au-charbon.pages.dev/' $$;
 create or replace function public.tac_onesignal_app() returns text language sql immutable as
 $$ select '4602efb0-f6bc-476f-9a22-1ee7c338ba58' $$;
 

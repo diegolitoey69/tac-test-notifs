@@ -38,7 +38,7 @@ Par défaut, Supabase envoie un email de confirmation à chaque nouveau compte. 
 Sert au lien "Mot de passe oublié" : Supabase doit savoir où renvoyer le joueur.
 
 1. Toujours dans **Authentication**, ouvre **URL Configuration**.
-2. Dans **Site URL**, colle : `https://tac-test-notifs.dpinaudeau.workers.dev`
+2. Dans **Site URL**, colle : `https://tous-au-charbon.pages.dev`
 3. Dans **Redirect URLs**, clique **Add URL** et colle la même adresse.
 4. Clique sur **Save**.
 
@@ -65,7 +65,7 @@ Cloudflare voit le changement et met le site à jour en **1 à 2 minutes**. Rien
 L'iPhone garde l'ancienne icône tant qu'on ne réinstalle pas. On repart propre.
 
 1. Appui long sur l'ancienne icône TAC, puis **Supprimer l'app**.
-2. Ouvre **Safari**, va sur `https://tac-test-notifs.dpinaudeau.workers.dev`
+2. Ouvre **Safari**, va sur `https://tous-au-charbon.pages.dev`
 3. **Partager** (carré avec flèche), puis **Sur l'écran d'accueil**, puis **Ajouter**.
 4. Ouvre TAC **depuis l'icône**.
 
