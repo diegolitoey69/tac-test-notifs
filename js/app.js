@@ -61,6 +61,10 @@
     teamCheckins: [],  // coach : la forme déclarée de l'équipe (14 derniers jours)
     notes: {},         // coach : notes privées par joueur
     p3missing: false,  // la base n'a pas encore reçu le script du palier 3
+    prefs: null,       // palier 4 : mes réglages de notifs (null = réglages par défaut)
+    notifs: [],        // palier 4 : mes notifications (les 50 dernières)
+    matchWeeks: {},    // palier 4 : calendrier des matchs { "2027-01-04": 6 (samedi) ou null (pas de match) }
+    p4missing: false,  // la base n'a pas encore reçu le script du palier 4
     run: null,         // la séance guidée en cours (chrono)
     result: null,      // l'écran de fin (XP gagnés) à afficher
     draft: {}          // saisies en cours (questionnaire, choix d'avatar...)
@@ -185,6 +189,7 @@
     S.members = [];
     S.acts = []; S.levels = {}; S.statuses = {}; S.checkins = {}; S.cfg = null;
     S.teamActs = []; S.teamCheckins = []; S.notes = {}; S.p3missing = false;
+    S.prefs = null; S.notifs = []; S.matchWeeks = {}; S.p4missing = false;
     S.p2missing = false; S.run = null; S.result = null;
     S.draft = {};
   }
@@ -265,8 +270,55 @@
       S.checkins = {};
       (ok(r[3]) || []).forEach(function (x) { S.checkins[x.user_id] = x; });
       S.cfg = ok(r[4]);
-      return S.role === "coach" ? loadCoach() : null;
+      return Promise.all([loadPalier4(), S.role === "coach" ? loadCoach() : null]);
     });
+  }
+
+  // Palier 4 : mes notifs, mes réglages, le calendrier des matchs
+  function loadPalier4() {
+    var depuis = dateKey(addDays(weekStart(), -7));
+    return Promise.all([
+      sb.from("notif_prefs").select("*").eq("user_id", S.user.id).maybeSingle(),
+      sb.from("team_match_weeks").select("monday, day").eq("team_id", S.team.id).gte("monday", depuis),
+      loadNotifs()
+    ]).then(function (r) {
+      if (r[0].error || r[1].error || r[2] === false) { S.p4missing = true; return; }
+      S.p4missing = false;
+      S.prefs = r[0].data;
+      S.matchWeeks = {};
+      (r[1].data || []).forEach(function (x) { S.matchWeeks[x.monday] = x.day; });
+    });
+  }
+  function loadNotifs() {
+    return sb.from("notifications").select("id, kind, title, body, url, created_at, read_at")
+      .eq("user_id", S.user.id).order("created_at", { ascending: false }).limit(50)
+      .then(function (res) {
+        if (res.error) return false;
+        S.notifs = res.data || [];
+        badgeAppli();
+        return true;
+      });
+  }
+  function ouvrirCloche() {
+    if (!nonLues()) return;
+    setTimeout(function () {
+      sb.rpc("mark_notifs_read").then(function (res) {
+        if (res.error) return;
+        var now = new Date().toISOString();
+        S.notifs.forEach(function (n) { n.read_at = n.read_at || now; });
+        badgeAppli();
+        var b = document.querySelector(".cloche .pastille"); if (b) b.remove();
+      });
+    }, 1500);
+  }
+  function nonLues() { return S.notifs.filter(function (n) { return !n.read_at; }).length; }
+  // La pastille sur l'icône de l'appli (Android, iPhone récent) : quand c'est possible
+  function badgeAppli() {
+    try {
+      var n = nonLues();
+      if (n && navigator.setAppBadge) navigator.setAppBadge(n).catch(function () {});
+      else if (!n && navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {});
+    } catch (e) {}
   }
 
   // Palier 3 : ce que le coach charge en plus pour son tableau de bord
@@ -614,6 +666,7 @@
   function topbar() {
     return '<header class="topbar">' + logoTac("mini") +
       '<div class="team">' + esc(S.team.name) + '</div>' +
+      (S.p4missing ? "" : '<a class="cloche" href="#/notifs" aria-label="Notifications">🔔' + (nonLues() ? '<span class="pastille">' + Math.min(nonLues(), 99) + '</span>' : "") + '</a>') +
       (S.role === "coach" ? '<button class="btn-coach" data-action="goto" data-to="#/coach">Espace coach</button>' : "") +
       '</header>';
   }
@@ -688,12 +741,67 @@
       (S.p2missing ? "" : '<button data-action="goto" data-to="#/moi/historique">Mes séances <span class="muted">· ' + S.acts.length + '</span></button>') +
       '<button data-action="goto" data-to="#/moi/profil">Modifier surnom, prénom et tête</button>' +
       '<button data-action="goto" data-to="#/moi/sante">Taille et poids <span class="muted">' + (S.health && (S.health.height_cm || S.health.weight_kg) ? "· renseignés" : "· facultatif") + '</span></button>' +
-      '<button data-action="askNotif">Notifications <span class="muted">· ' + notifLine + '</span></button>' +
+      (S.p4missing ? '<button data-action="askNotif">Notifications <span class="muted">· ' + notifLine + '</span></button>'
+        : '<button data-action="goto" data-to="#/moi/notifs">Mes notifications <span class="muted">· ' + notifLine + ' · ' + MODES_NOTIF[prefs().mode].court + '</span></button>') +
       '</div>' +
       '<div class="spacer"></div>' +
       '<button class="btn secondaire petit" data-action="logout">Se déconnecter</button>' +
       '<button class="lien" data-action="deleteAccount" style="color:#C62828">Supprimer mon compte</button>' +
       '<p class="muted center">TAC · ' + esc(C.version) + '</p>';
+  }
+
+  /* ---------- Palier 4 : les notifications ---------- */
+  var MODES_NOTIF = {
+    tout:      { court: "Tout", nom: "Tout", txt: "Tes rappels, et toutes les nouvelles de l'équipe : niveaux, nouveaux joueurs…" },
+    essentiel: { court: "L'essentiel", nom: "Seulement ce qui me concerne", txt: "Tes rappels de séance, la relance si tu décroches. Les nouvelles de l'équipe restent dans la cloche, sans sonner." },
+    aucune:    { court: "Aucune", nom: "Aucune", txt: "Rien ne sonne. Tout reste dans la cloche 🔔." }
+  };
+  var MOMENTS = [["", "Non merci"], ["matin", "Matin · 8h30"], ["midi", "Midi · 12h30"], ["apresmidi", "Après-midi · 16h30"], ["soir", "Soir · 20h30"]];
+  var HEURES_RAPPEL = ["17:00", "17:30", "18:00", "18:30", "19:00", "19:30", "20:00", "20:30", "21:00", "21:30"];
+  function prefs() {
+    var p = S.prefs || {};
+    return { mode: p.mode || "essentiel", rappel: (p.rappel || "18:30").slice(0, 5), mobilite: p.mobilite || "" };
+  }
+
+  // La cloche : la liste de mes notifs
+  function screenCloche() {
+    var list = S.notifs;
+    return '<h1>Notifications</h1>' +
+      (list.length ? '<div class="notifs">' + list.map(function (n) {
+        return '<button class="notif' + (n.read_at ? "" : " neuve") + '" data-action="goto" data-to="' + esc(n.url || "#/") + '">' +
+          '<b>' + esc(n.title) + '</b><span>' + esc(n.body) + '</span><span class="muted">' + esc(quand(n.created_at)) + '</span></button>';
+      }).join("") + '</div>' +
+        '<button class="lien" data-action="clearNotifs">Tout effacer</button>'
+        : '<div class="card"><p style="margin:0"><b>Rien pour l\'instant.</b> Le calme avant la tempête.</p></div>') +
+      '<button class="btn secondaire petit" data-action="goto" data-to="#/moi/notifs">Régler mes notifications</button>';
+  }
+
+  // Mes réglages de notifs
+  function screenReglagesNotifs() {
+    var d = S.draft;
+    if (!d.np) d.np = prefs();
+    var np = d.np, ns = notifStatus();
+    var etat = ns === "granted" ? '<p style="margin:0"><b>Notifs activées sur ce téléphone ✅</b></p>'
+      : '<p style="margin:0 0 10px"><b>' + (ns === "denied" ? "Notifs bloquées sur ce téléphone." : ns === "indispo" ? (isIOS() && !isStandalone() ? "Installe d'abord l'appli sur l'écran d'accueil." : "Pas de notifs sur ce navigateur.") : "Notifs pas encore activées sur ce téléphone.") + '</b></p>' +
+        (ns === "default" ? '<button class="btn petit" data-action="askNotif">Activer les notifs</button>' : ns === "denied" ? '<p class="muted" style="margin:0">Réglages du téléphone > Notifications > TAC.</p>' : "");
+    return '<button class="lien" style="align-self:flex-start;padding-left:0" data-action="goto" data-to="#/moi">← Retour</button>' +
+      '<h1>Mes notifications</h1>' +
+      '<div class="card">' + etat + '</div>' +
+      '<h2>Ce qui sonne</h2><div class="choix">' + ["tout", "essentiel", "aucune"].map(function (k) {
+        var m = MODES_NOTIF[k];
+        return '<button class="' + (np.mode === k ? "on" : "") + '" data-action="npSet" data-k="mode" data-v="' + k + '"><b>' + m.nom + (k === "essentiel" ? ' <span class="muted">· conseillé</span>' : "") + '</b><span class="muted">' + m.txt + '</span></button>';
+      }).join("") + '</div>' +
+      (np.mode === "aucune" ? '<div class="card jaune"><p style="margin:0"><b>Attention :</b> sans notifs, TAC perd tout son sens. C\'est elles qui te rappellent de bosser quand le canapé appelle.</p></div>' : "") +
+      '<h2>Rappel de séance</h2><div class="chips">' + HEURES_RAPPEL.map(function (h) {
+        return '<button class="chip ' + (np.rappel === h ? "on" : "") + '" data-action="npSet" data-k="rappel" data-v="' + h + '">' + h.replace(":", "h") + '</button>';
+      }).join("") + '</div>' +
+      '<p class="muted" style="margin:0">Seulement si tu n\'as rien fait dans la journée. Rien les jours de match et d\'entraînement.</p>' +
+      '<h2>Rappel mobilité</h2><div class="chips">' + MOMENTS.map(function (m) {
+        return '<button class="chip ' + (np.mobilite === m[0] ? "on" : "") + '" data-action="npSet" data-k="mobilite" data-v="' + m[0] + '">' + m[1] + '</button>';
+      }).join("") + '</div>' +
+      '<p class="muted" style="margin:0">Un petit rappel si ta mobilité du jour n\'est pas faite.</p>' +
+      '<button class="btn" data-action="saveNotifPrefs">Enregistrer</button>' +
+      (ns === "granted" ? '<button class="lien" data-action="testNotif">M\'envoyer une notif de test</button>' : "");
   }
 
   // Qui peut retirer qui : le coach principal retire n'importe qui, un coach adjoint seulement des joueurs
@@ -865,17 +973,19 @@
               return '<button class="alerte" data-action="goto" data-to="#/coach/joueur/' + x.uid + '">' + esc(x.txt) + ' <b aria-hidden="true">›</b></button>';
             }).join("") + (al.length > 3 ? '<p class="muted" style="margin:6px 0 0;color:#111">+ ' + (al.length - 3) + ' autre(s) dans la liste.</p>' : "") + '</div>'
           : '<div class="card vert-clair"><p style="margin:0"><b>Tout roule.</b> Personne à surveiller.</p></div>') +
-        // 2. L'objectif de l'équipe
+        // 2. Le match de la semaine (et le calendrier)
+        weekMatchCard() +
+        (S.p4missing ? "" : '<button class="lien" style="align-self:flex-start;padding-left:0;margin-top:-8px" data-action="goto" data-to="#/coach/matchs">📅 Remplir le calendrier des matchs</button>') +
+        // 3. Qui a fait quoi
+        '<h2 style="margin-top:8px">Qui a fait quoi</h2>' + activiteRecente() +
+        // 4. L'objectif de l'équipe
         '<div class="card"><p style="margin:0 0 8px"><b>Cette semaine :</b> ' + faites + ' séance' + (faites > 1 ? "s" : "") + ' sur ' + attendu + ' attendues</p>' +
         '<div class="jauge xp"><i style="width:' + Math.max(3, Math.min(100, Math.round(100 * faites / Math.max(1, attendu)))) + '%"></i></div></div>' +
-        weekMatchCard() +
-        // 3. Une ligne par joueur
+        // 5. Une ligne par joueur
         '<h2 style="margin-top:8px">L\'équipe (' + S.members.length + ')</h2>' +
-        (S.members.length < 2 ? '<div class="card jaune"><p style="margin:0"><b>Personne encore. Envoie le code !</b></p></div>' : "") +
+        (S.members.length < 2 ? '<div class="card jaune"><p style="margin:0"><b>Personne encore.</b> Le code d\'équipe est tout en bas de cette page.</p></div>' : "") +
         '<div class="card liste-joueurs">' + tri.map(ligneJoueur).join("") +
-        '<p class="muted legende">🟢 séance ces 4 derniers jours ou objectif atteint · 🟠 5 à 8 jours · 🔴 plus de 8 jours · 🔵 indispo<br>Jauges : renfo, mobilité, cardio de la semaine.</p></div>' +
-        // 4. Qui a fait quoi
-        '<h2 style="margin-top:8px">Qui a fait quoi</h2>' + activiteRecente();
+        '<p class="muted legende">🟢 séance ces 4 derniers jours ou objectif atteint · 🟠 5 à 8 jours · 🔴 plus de 8 jours · 🔵 indispo<br>Jauges : renfo, mobilité, cardio de la semaine.</p></div>';
     } else {
       dash = '<div class="membres">' + S.members.map(function (m) {
         return '<div class="card" style="padding:14px"><div class="membre">' + AV.svg(m.profile.avatar, 48) + '<div class="nom">' + nom(m.profile) + roleTag(m) + '</div>' + levelTag(m.priv) + '</div></div>';
@@ -890,15 +1000,42 @@
       '<div class="screen">' +
       '<h1>' + esc(S.team.name) + '</h1>' +
       (S.team.clubs && S.team.clubs.name && S.team.clubs.name !== S.team.name ? '<p class="muted" style="margin-top:-12px">' + esc(S.team.clubs.name) + '</p>' : "") +
-      (S.members.length < 4 ? invite : "") +
+      (S.members.length < 2 && S.p2missing ? invite : "") +
       dash +
-      (S.members.length >= 4 ? '<h2 style="margin-top:8px">Inviter</h2>' + invite : "") +
       (S.p2missing ? "" : '<h2 style="margin-top:8px">Exigence et calendrier</h2>' +
         '<div class="card"><p style="margin:0"><b>' + esc(exig().nom) + '</b> · objectif ' + exig().objectif + ' séances par semaine<br>' +
         '<span class="muted">Entraînement : ' + ((S.cfg && S.cfg.training_days && S.cfg.training_days.length) ? S.cfg.training_days.map(function (j) { return JOURS_COURTS[j]; }).join(", ") : "aucun jour") +
         ' · Match : ' + (S.cfg && S.cfg.match_day ? JOURS[S.cfg.match_day] : "ça varie") + '</span></p>' +
         '<button class="btn secondaire petit" style="margin-top:12px" data-action="goto" data-to="#/coach/reglages">Modifier</button></div>') +
+      (S.members.length < 2 && S.p2missing ? "" : '<h2 style="margin-top:8px">Inviter des joueurs</h2>' + invite) +
       coachCard() +
+      '</div>';
+  }
+
+  // Le calendrier des matchs : les 10 prochaines semaines, une fois pour toutes (palier 4)
+  function screenCalendrier() {
+    var hab = S.cfg && S.cfg.match_day;
+    var lignes = [];
+    for (var k = 0; k < 10; k++) {
+      var mon = addDays(weekStart(), 7 * k), key = dateKey(mon);
+      var set = S.matchWeeks.hasOwnProperty(key), j = matchDayOfWeek(mon);
+      var lbl = k === 0 ? "Cette semaine" : k === 1 ? "Semaine prochaine" : "Semaine du " + mon.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+      lignes.push('<div class="cal-ligne"><p style="margin:0 0 6px"><b>' + esc(lbl) + '</b> <span class="muted">· ' +
+        (j ? JOURS[j] + " " + addDays(mon, j - 1).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) : "pas de match") +
+        (set ? "" : hab ? " (habituel)" : "") + '</span></p><div class="chips">' +
+        [5, 6, 7].map(function (d) {
+          return '<button class="chip ' + (set && j === d ? "on" : "") + '" data-action="matchWeek" data-monday="' + key + '" data-v="' + d + '">' + JOURS_COURTS[d] + '</button>';
+        }).join("") +
+        '<button class="chip ' + (set && !j ? "on" : "") + '" data-action="matchWeek" data-monday="' + key + '" data-v="">Pas de match</button>' +
+        (hab ? '<button class="chip ' + (!set ? "on" : "") + '" data-action="matchWeek" data-monday="' + key + '" data-v="hab">Habituel</button>' : "") +
+        '</div></div>');
+    }
+    return '<header class="topbar">' + logoTac("mini") + '<div class="team">Calendrier</div>' +
+      '<button class="btn-coach" data-action="goto" data-to="#/coach">Retour</button></header>' +
+      '<div class="screen"><h1>Les matchs</h1>' +
+      '<p class="muted" style="margin-top:-8px">Remplis-le une fois : l\'appli adapte les séances (veille de match, récup). Un match en semaine ? Utilise la carte « Match cette semaine ».</p>' +
+      '<div class="card">' + lignes.join("") + '</div>' +
+      '<p class="muted">Jour habituel : ' + (hab ? JOURS[hab] : "aucun") + '. <button class="lien" style="padding:0" data-action="goto" data-to="#/coach/reglages">Changer</button></p>' +
       '</div>';
   }
 
@@ -1025,8 +1162,9 @@
   // Le jour de match d'une semaine (lundi donné) : celui choisi par le coach cette semaine-là,
   // sinon le jour habituel. null = pas de match.
   function matchDayOfWeek(monday) {
-    var c = S.cfg || {};
-    if (c.week_match_monday === dateKey(monday)) return c.week_match_day || null;
+    var c = S.cfg || {}, k = dateKey(monday);
+    if (S.matchWeeks.hasOwnProperty(k)) return S.matchWeeks[k] || null;      // calendrier du palier 4
+    if (c.week_match_monday === k) return c.week_match_day || null;
     return c.match_day || null;
   }
   function isMatchDate(d) { var m = matchDayOfWeek(weekStart(d)); return !!m && weekday(d) === m; }
@@ -1310,6 +1448,11 @@
   }
   function lacherEcran() { try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null; }
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && S.run && !S.run.fini) { garderEcranAllume(); tick(); } });
+  // Retour dans l'appli : on recharge tout (nouvelles notifs, séances des coéquipiers), sauf pendant une séance
+  document.addEventListener("visibilitychange", function () {
+    var a = document.activeElement, tape = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName);
+    if (document.visibilityState === "visible" && S.user && S.team && !S.run && !S.result && !tape && !pendingStep()) reload();
+  });
 
   function startRun(id, court) {
     var s = SE.get(id);
@@ -1789,10 +1932,43 @@
     weekMatch: function (el) {
       var v = el.dataset.v ? Number(el.dataset.v) : null;
       return busy(el, function () {
-        return sb.rpc("set_week_match", { p_team: S.team.id, p_day: v }).then(ok).then(function () {
+        var req = S.p4missing ? sb.rpc("set_week_match", { p_team: S.team.id, p_day: v })
+          : sb.rpc("set_match_week", { p_team: S.team.id, p_monday: dateKey(weekStart()), p_day: v, p_habituel: false });
+        return req.then(ok).then(function () {
           toast(v ? "Match " + JOURS[v].toLowerCase() + ", c'est noté." : "Pas de match cette semaine, c'est noté.");
           var y = window.scrollY; return reload().then(function () { window.scrollTo(0, y); });
         });
+      });
+    },
+    // Calendrier des matchs : une semaine à la fois (v = jour, "" = pas de match, "hab" = comme d'habitude)
+    matchWeek: function (el) {
+      var v = el.dataset.v, hab = v === "hab";
+      return busy(el, function () {
+        return sb.rpc("set_match_week", { p_team: S.team.id, p_monday: el.dataset.monday, p_day: hab || !v ? null : Number(v), p_habituel: hab })
+          .then(ok).then(function () { var y = window.scrollY; return reload().then(function () { window.scrollTo(0, y); }); });
+      });
+    },
+    npSet: function (el) { S.draft.np = S.draft.np || prefs(); S.draft.np[el.dataset.k] = el.dataset.v; var y = window.scrollY; render(); window.scrollTo(0, y); },
+    saveNotifPrefs: function (el) {
+      var np = S.draft.np || prefs();
+      return busy(el, function () {
+        return sb.rpc("save_notif_prefs", { p_mode: np.mode, p_rappel: np.rappel, p_mobilite: np.mobilite || null }).then(ok).then(function () {
+          S.draft.np = null; toast(np.mode === "aucune" ? "Enregistré. Pense à revenir !" : "C'est réglé !"); location.hash = "#/moi"; return reload();
+        });
+      });
+    },
+    testNotif: function (el) {
+      return busy(el, function () {
+        return sb.rpc("send_test_notif").then(ok).then(function (r) {
+          toast(r === "ok" ? "Envoyée ! Elle arrive dans quelques secondes." : r === "attends" ? "Une par minute, patience 😉" : "Pas encore branché : le coach doit finir la mise à jour (clé OneSignal).", r === "pas_de_cle");
+          return loadNotifs();
+        });
+      });
+    },
+    clearNotifs: function (el) {
+      if (!confirm("Effacer toutes tes notifications ?")) return;
+      return busy(el, function () {
+        return sb.rpc("clear_notifs").then(ok).then(function () { S.notifs = []; badgeAppli(); render(); });
       });
     },
     saveNote: function (el) {
@@ -1993,6 +2169,7 @@
       else if (S.draft.vrac) { html = screenVrac(); accent = "var(--bleu)"; }
       else if (S.draft.pending) html = S.draft.pending.fatigue ? screenFatigue() : screenCheckin();
       else if (hash === "#/coach" && S.role === "coach") { html = screenCoach(); accent = "var(--bleu)"; }
+      else if (hash === "#/coach/matchs" && S.role === "coach" && !S.p4missing) { html = screenCalendrier(); accent = "var(--jaune)"; }
       else if (hash === "#/coach/reglages" && S.role === "coach" && !S.p2missing) { html = screenReglages(false); accent = "var(--jaune)"; }
       else if (hash.indexOf("#/coach/joueur/") === 0 && S.role === "coach" && !S.p2missing) { html = screenFiche(hash.slice(15)); accent = "var(--bleu)"; }
       else if (hash === "#/moi/profil") html = screenProfile(true);
@@ -2006,6 +2183,8 @@
           else if (hash === "#/seance/libre") { tabId = "seance"; body = screenLibre(); }
           else if (hash.indexOf("#/seance/") === 0) { tabId = "seance"; body = screenDetail(decodeURIComponent(hash.slice(9))); }
           else if (hash === "#/moi/historique") { tabId = "moi"; body = screenHistorique(); }
+          else if (hash === "#/moi/notifs" && !S.p4missing) { tabId = "moi"; body = screenReglagesNotifs(); }
+          else if (hash === "#/notifs" && !S.p4missing) { tabId = "moi"; body = screenCloche(); ouvrirCloche(); }
         }
         var tab = TABS.filter(function (t) { return t.id === tabId; })[0] || TABS[0];
         if (body === null) body = { vestiaire: tabVestiaire, seance: tabSeance, defis: tabDefis, moi: tabMoi }[tab.id]();

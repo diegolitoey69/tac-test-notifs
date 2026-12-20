@@ -439,3 +439,27 @@ textarea.note { width: 100%; resize: vertical; min-height: 90px; font: inherit; 
 .signal.flash { animation: signal-pop .25s ease-out; }
 @keyframes signal-pop { from { transform: scale(.7); } to { transform: scale(1); } }
 .run-centre.seul { justify-content: center; }
+
+/* ---------- Palier 4 : notifications et calendrier ---------- */
+.cloche {
+  position: relative; font-size: 22px; text-decoration: none; line-height: 1;
+  width: 42px; height: 42px; display: flex; align-items: center; justify-content: center;
+  border: var(--bord); border-radius: 50%; background: var(--blanc); box-shadow: var(--ombre-petite); flex: none;
+}
+.cloche .pastille {
+  position: absolute; top: -8px; right: -8px; min-width: 22px; height: 22px; padding: 0 5px;
+  background: var(--orange); color: var(--noir); border: 2px solid var(--noir); border-radius: 99px;
+  font: 800 13px/18px var(--texte); text-align: center;
+}
+.notifs { display: flex; flex-direction: column; gap: 10px; }
+.notif {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; width: 100%; cursor: pointer;
+  font: inherit; color: var(--noir); background: var(--blanc); border: var(--bord); border-radius: 12px;
+  padding: 12px 14px; box-shadow: var(--ombre-petite);
+}
+.notif.neuve { background: #FFF4C2; }
+.notif .muted { font-size: 13px; }
+.choix > button .muted { display: block; font-weight: 400; margin-top: 2px; }
+.cal-ligne { padding: 10px 0; border-bottom: 2px dashed #D9D1C2; }
+.cal-ligne:last-child { border-bottom: 0; }
+.choix > button.on .muted { color: #111; }

@@ -29,6 +29,7 @@ C'est un **site web qui s'installe sur l'écran d'accueil** (une "PWA"), sans é
 | `supabase/palier1.sql` | Création des tables et des règles de sécurité (socle) | — |
 | `supabase/palier2.sql` | Séances faites, XP, forme du jour, « en vrac » | Changer le barème XP |
 | `supabase/palier3.sql` | Notes privées du coach, XP de la mobilité | Changer les XP de la mobilité |
+| `supabase/palier4.sql` | Notifications, calendrier des matchs | Changer les textes des notifs (fonction `tac_textes`) ou leurs heures |
 | `GUIDE-INSTALLATION.md` | Mise en ligne pas à pas | — |
 
 ## Les têtes (avatars)
@@ -90,7 +91,7 @@ La sécurité est assurée **dans la base** par des règles (RLS) : même quelqu
 
 **Ne jamais** mettre dans ce dépôt la clé `secret` / `service_role` de Supabase ni le mot de passe de la base : le dépôt est public.
 
-Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (liste en tête de `supabase/palier1.sql`). Chaque palier a son fichier SQL, à lancer dans l'ordre (palier1, puis palier2, puis palier3...).
+Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (liste en tête de `supabase/palier1.sql`). Chaque palier a son fichier SQL, à lancer dans l'ordre (palier1, puis palier2, puis palier3, puis palier4...).
 
 ## La mobilité (version 3.0)
 
@@ -99,6 +100,17 @@ Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (l
 - Après une séance renfo ou cardio, l'écran de fin propose 8 min de retour au calme (séances B1 et B2 de `js/seances.js`, cachées du catalogue). Les étirements tenus se font **après** l'effort, jamais avant.
 - **Mobilité cognitive** (M8, M9, M10) : réflexes, coordination, concentration. Un exercice avec `signaux` affiche un signal au hasard toutes les 2 secondes environ (flèche, couleur, chiffre) et le joueur réagit.
 - Version courte : une séance compte en version courte (30 XP) si on l'a choisie, arrêtée, ou si on a passé plus de 40 % du temps d'**exercice**. Passer les repos ne compte pas. L'appli prévient une fois, gentiment, au moment où ça bascule.
+
+## Les notifications (palier 4)
+
+- Toutes les 5 minutes, Supabase lance `tac_notif_tick()` (outil **Cron**). Cette fonction prépare les notifs du moment dans la table `notifications`, puis les envoie par **OneSignal** avec l'outil **pg_net**.
+- Chaque téléphone est relié au compte TAC par `OneSignal.login(id du joueur)` (dans `js/app.js`) : la base vise un joueur précis.
+- La clé OneSignal est rangée dans le coffre-fort de Supabase (**Vault**), jamais dans ce dépôt public : `select public.tac_set_onesignal_key('...');`.
+- Joueur : rappel de séance à son heure (18h30 par défaut, rien les jours de match et d'entraînement), relance après 3 jours sans rien, veille et lendemain de match, rappel mobilité en option. Coach : résumé du jour à 21 h, « Match cette semaine ? » le lundi à 9 h si le calendrier est vide, arrivée d'un joueur.
+- Modes : « tout », « essentiel » (par défaut), « aucune ». Tout arrive dans la cloche 🔔 ; seul ce que le mode autorise sonne. Les nouvelles d'équipe ne sonnent pas entre 22 h et 8 h.
+- Les textes sont dans la fonction `tac_textes` de `supabase/palier4.sql` : une ligne de plus dans une liste = un texte de plus. `{p}` = le surnom.
+- Calendrier des matchs : table `team_match_weeks` (une ligne par semaine). Ordre de priorité : calendrier, puis jour habituel.
+- Pour tout couper : `select cron.unschedule('tac-notifs');`.
 
 ## Le tableau de bord du coach (palier 3)
 
