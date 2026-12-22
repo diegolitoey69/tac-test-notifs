@@ -396,31 +396,9 @@ html[data-accent="bleu"] .btn:not(.secondaire):not(.jaune):not(.whatsapp):not(.d
 
 /* ---------- Palier 3 : tableau de bord du coach ---------- */
 .card.vert-clair { background: #CFF5D6; }
-.alertes h3 { margin-bottom: 8px; }
-.alerte {
-  display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%;
-  text-align: left; font: inherit; font-weight: 700; color: var(--noir); cursor: pointer;
-  background: var(--blanc); border: 2px solid var(--noir); border-radius: 10px; padding: 10px 12px; margin-top: 8px;
-}
-.alerte:active { transform: translate(2px, 2px); }
-.liste-joueurs { padding: 6px 12px; }
-.ligne-joueur {
-  display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 2px;
-  background: none; border: 0; border-bottom: 2px dashed #D9D1C2; font: inherit; color: var(--noir);
-  text-align: left; cursor: pointer;
-}
-.ligne-joueur:active { background: var(--creme); }
 .feu { font-size: 18px; width: 22px; text-align: center; flex: none; }
 .feu.gros { font-size: 30px; width: auto; }
-.lj-nom { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.lj-nom .tag { font-size: 11px; padding: 0 6px; }
-.lj-compte { font-family: var(--titre); font-size: 20px; flex: none; }
-.lj-compte b { font-weight: 400; }
-.mini-jauges { display: flex; gap: 4px; margin-top: 4px; }
-.jauge.mini { flex: 1; height: 8px; border-width: 2px; }
-.jauge.mini > i { border-right: 0; }
 .legende { font-size: 13px; margin: 10px 0 4px; }
-.fil-coach { padding: 8px 14px; }
 .fil-ligne { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 2px dashed #D9D1C2; }
 .fil-ligne:last-child { border-bottom: 0; }
 .fil-txt { flex: 1; min-width: 0; font-size: 15px; }
@@ -493,9 +471,9 @@ textarea.note { width: 100%; resize: vertical; min-height: 90px; font: inherit; 
 .cl-nom { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
 .cl-nom .muted { display: block; font-size: 14px; }
 .cl-xp { font-family: var(--titre); font-weight: 400; flex: none; }
-.card.roi { display: flex; align-items: center; gap: 14px; }
-.card.roi > div { min-width: 0; overflow-wrap: anywhere; }
-.card.roi h2 { margin: 6px 0 2px; }
+.card .roi { display: flex; align-items: center; gap: 14px; }
+.card .roi > div { min-width: 0; overflow-wrap: anywhere; }
+.card .roi h2 { margin: 6px 0 2px; }
 
 /* Le fil */
 .fil { display: flex; flex-direction: column; gap: 12px; }
@@ -506,7 +484,9 @@ textarea.note { width: 100%; resize: vertical; min-height: 90px; font: inherit; 
 .fil-tete { display: flex; align-items: center; gap: 12px; }
 .fil-emoji { width: 44px; font-size: 32px; line-height: 44px; text-align: center; flex: none; }
 .fil-corps { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
-.fil-corps p { margin: 0; }
+.fil-corps > span { display: block; }
+.fil-lien { position: relative; background: none; border: 0; margin: -6px 0; padding: 6px 26px 6px 0; min-height: 48px; text-align: left; color: inherit; font: inherit; line-height: 1.3; cursor: pointer; }
+.fil-lien .fleche { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
 .fil-corps .muted { font-size: 14px; margin-top: 2px; }
 .fil-bulles { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .bulle { background: var(--creme); border: 2px solid var(--noir); border-radius: 12px 12px 12px 2px; padding: 3px 10px; font-size: 14px; color: var(--noir); }
@@ -631,9 +611,6 @@ span.lien.voir { text-align: center; }
 .pres-gens li > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
 .venu { flex: none; min-width: 84px; min-height: 44px; border: var(--bord); border-radius: 99px; background: #FFB59B; font-weight: 800; cursor: pointer; color: var(--noir); }
 .venu.on { background: #8BE39B; }
-.pres-coach { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; text-align: left; cursor: pointer; color: var(--noir); }
-.pc-txt { flex: 1; min-width: 0; }
-.pc-txt .muted { display: block; }
 .champ.heure { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 10px; }
 .champ.heure .input { width: 165px; min-height: 48px; flex: none; }
 .taux { width: 100%; border-collapse: collapse; }
@@ -684,3 +661,51 @@ button.salut { cursor: pointer; }
 .duree b { font-family: var(--titre); font-weight: 400; font-size: 38px; }
 .duree .rond { width: 60px; height: 60px; font-size: 30px; line-height: 1; }
 [data-accent="bleu"] .sport.on { color: var(--blanc); }
+
+/* ---------- Version 6.3 : les badges d'une semaine, qui a eu quoi ---------- */
+.badges-semaine { display: flex; flex-direction: column; gap: 12px; }
+.bs-ligne { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 14px; text-align: left; cursor: pointer; color: var(--noir); font: inherit; }
+.bs-ligne.moi { background: #DCE4FF; }
+.bs-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 1.25; overflow-wrap: anywhere; }
+.bs-qui { display: flex; align-items: center; gap: 8px; }
+.bs-nom { font-family: var(--titre); font-weight: 400; font-size: 20px; }
+.bs-txt .muted { font-size: 14px; }
+.tag-roi { font-size: clamp(11px, 3.5vw, 14px); margin-bottom: 12px; }
+
+/* ---------- Version 6.4 : l'espace coach ---------- */
+.screen.coach { gap: 16px; }
+/* L'enseigne : même écriture que le logo TAC (Bungee) */
+.enseigne { background: var(--orange); border: var(--bord); border-radius: 18px; box-shadow: 6px 6px 0 var(--noir); padding: 14px 18px 15px; margin: 4px 2px 6px; transform: rotate(-1.6deg); }
+.enseigne.jaune { background: var(--jaune); }
+.enseigne.bleu { background: var(--bleu); color: var(--blanc); }
+.enseigne h1 { font-family: "Bungee", var(--titre); font-size: clamp(32px, 11vw, 43px); line-height: 1; letter-spacing: 0; margin: 9px 0 7px; overflow-wrap: anywhere; }
+.enseigne h1.moyen { font-size: clamp(22px, 7vw, 30px); }
+.enseigne h1.long { font-size: clamp(20px, 6vw, 26px); }
+.enseigne p { margin: 0; font-weight: 800; font-size: 16px; }
+.ens-club { display: inline-block; max-width: 100%; background: var(--blanc); color: var(--noir); border: 2px solid var(--noir); border-radius: 999px; padding: 1px 12px; font-weight: 800; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; overflow-wrap: anywhere; }
+.coach .lg { font: inherit; font-size: 17px; padding: 12px 0; }
+.coach .lg > svg { flex: none; }
+.card.vert-clair.lignes .lg { cursor: default; }
+.surveiller .lg { border-color: var(--noir); }
+.surveiller .muted { color: #3A3322; }
+.surv-reste { margin: 0; padding: 10px 0 12px; font-weight: 700; font-size: 15px; }
+.lg.ouverte { border-bottom: 0; padding-bottom: 10px; }
+.lg.ouverte .fleche { transform: rotate(90deg); }
+.match-jours { padding: 0 0 8px; border-bottom: 2px solid #E4DDCF; }
+.match-jours:last-child { border-bottom: 0; }
+.match-jours p { margin: 12px 0 0; }
+.match-jours .lien { display: block; padding-left: 0; }
+.onglets { display: flex; border: var(--bord); border-radius: 12px; overflow: hidden; background: var(--blanc); }
+.onglets button { flex: 1; min-height: 46px; border: 0; background: none; font-weight: 800; font-size: 16px; padding: 8px 4px; cursor: pointer; }
+.onglets .on { background: var(--noir); color: var(--blanc); }
+.coach-total { padding: 14px 0 8px; }
+.coach-total p { display: flex; justify-content: space-between; gap: 10px; margin: 0 0 7px; font-size: 16px; }
+.cpt { flex: none; font-family: var(--titre); font-size: 18px; }
+.cpt.ok { background: #CFF5D6; border: 2px solid var(--noir); border-radius: 999px; padding: 3px 10px; }
+.lg-txt .alerte-txt { color: #B83600; font-weight: 800; }
+.lg-txt .prenom { font-weight: 500; }
+.jour-titre { font-size: 17px; margin: 0; padding: 14px 0 2px; }
+.couleurs { display: flex; gap: 10px; flex: none; }
+.couleurs button { width: clamp(32px, 9.6vw, 40px); height: clamp(32px, 9.6vw, 40px); border-radius: 50%; border: var(--bord); cursor: pointer; padding: 0; }
+.couleurs .orange { background: var(--orange); } .couleurs .bleu { background: var(--bleu); } .couleurs .jaune { background: var(--jaune); }
+.couleurs .on { box-shadow: 0 0 0 3px var(--blanc), 0 0 0 6px var(--noir); }
