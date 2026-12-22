@@ -305,49 +305,61 @@ label.champ { display: flex; flex-direction: column; gap: 6px; font-weight: 800;
 .card.exo ul, .liste { margin: 4px 0 0; padding-left: 18px; font-size: 15px; }
 .emoji-big { font-size: 26px; vertical-align: -4px; margin-right: 6px; }
 
-/* ---------- La séance guidée (plein écran) ---------- */
+/* ---------- La séance guidée (plein écran), version 6.2 ----------
+   Pensée pour un téléphone posé par terre : peu de choses, très grosses.
+   Bleu = on apprend ou on souffle. Orange = on travaille. */
 .run { gap: 12px; background: var(--creme); }
+.run.plein { height: 100vh; height: 100dvh; overflow-y: auto; padding-left: 16px; padding-right: 16px; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+.run.plein > * { flex-shrink: 0; }
+.run.avant, .run.repos { background: #DCE4FF; }
 .run.go { background: var(--orange); }
-.run.repos, .run.pret { background: #DCE4FF; }
 .run-haut { display: flex; align-items: center; gap: 12px; }
-.run-prog { flex: 1; display: flex; flex-direction: column; gap: 4px; font-weight: 800; font-size: 14px; }
-.run-prog .jauge { height: 12px; }
+.run-haut .jauge { flex: 1; height: 14px; }
+.run-haut .jauge > i { background: var(--jaune); }
+.run-haut > b { font-family: var(--titre); font-weight: 400; font-size: 18px; }
 .rond {
   width: 44px; height: 44px; flex-shrink: 0; border: var(--bord); border-radius: 50%; background: var(--blanc);
   font-weight: 800; font-size: 18px; cursor: pointer; box-shadow: var(--ombre-petite);
 }
 .rond.petit { width: 34px; height: 34px; font-size: 14px; box-shadow: none; }
-.run-titre { font-size: 38px; margin: 6px 0 0; }
-.run-precision { margin: -4px 0 0; font-weight: 800; font-size: 18px; }
-.run-centre { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.run-centre .figure { width: 52%; max-width: 230px; background: var(--blanc); border: var(--bord); border-radius: var(--rayon); box-shadow: var(--ombre); }
-.chrono-box { position: relative; width: 44%; max-width: 180px; aspect-ratio: 1; }
-.anneau { width: 100%; height: 100%; transform: rotate(-90deg); }
-.anneau circle { fill: none; stroke-width: 12; }
-.anneau .fond { stroke: var(--blanc); }
-.anneau .plein { stroke: var(--accent); stroke-linecap: round; }
-.run.go .anneau .plein { stroke: var(--noir); }
-.run.repos .anneau .plein, .run.pret .anneau .plein { stroke: var(--bleu); }
-.run-etat {
-  align-self: flex-start; margin: 4px 0 0; font-family: var(--titre); font-size: 22px; text-transform: uppercase;
-  background: var(--noir); color: var(--blanc); padding: 6px 14px; border-radius: 999px; transform: rotate(-2deg);
+.run-titre { font-family: var(--titre); font-size: clamp(30px, 10.5vw, 44px); line-height: 1; text-align: center; margin: 0; letter-spacing: -.01em; overflow-wrap: anywhere; }
+h2.run-titre { font-size: clamp(26px, 8.5vw, 36px); }
+.run-titre small { display: block; margin-top: 6px; font-family: var(--texte); font-weight: 800; font-size: 22px; letter-spacing: 0; }
+.cadre { position: relative; display: flex; justify-content: center; background: var(--blanc); border: var(--bord); border-radius: 18px; box-shadow: var(--ombre); overflow: hidden; }
+.cadre.souple { flex: 1 1 0; min-height: 110px; }
+.cadre.souple .figure { height: 100%; width: auto; max-width: 100%; position: absolute; inset: 0; margin: auto; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.duo.seul { grid-template-columns: 1fr; }
+.duo .cadre { padding: 24px 4px 0; }
+.duo.seul .cadre { padding-top: 0; }
+.duo .cadre > span { position: absolute; top: 7px; left: 10px; font-family: var(--titre); font-size: 14px; text-transform: uppercase; }
+.etapes-geste { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.etapes-geste li { display: flex; gap: 12px; align-items: center; font-weight: 800; font-size: 20px; line-height: 1.18; }
+.etapes-geste b { flex: none; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; font-family: var(--titre); font-weight: 400; font-size: 18px; background: var(--jaune); border: var(--bord); border-radius: 50%; }
+.etapes-geste .attention b { background: var(--noir); color: var(--blanc); }
+.fois-geste { margin: 0; align-self: center; font-family: var(--titre); font-size: 18px; background: var(--jaune); border: var(--bord); border-radius: 99px; padding: 4px 16px; text-align: center; }
+.geant { font-family: var(--titre); font-size: min(48vw, 25vh, 200px); line-height: .8; text-align: center; letter-spacing: -.04em; font-variant-numeric: tabular-nums; margin: 8px 0 6px; }
+.geant.long { font-size: min(33vw, 22vh, 150px); }
+.run.repos .geant { color: var(--bleu); }
+.run.go .signal { flex: 1 1 0; min-height: 130px; display: flex; align-items: center; justify-content: center; align-self: stretch; font-size: 130px; margin: 0; padding: 0; }
+.barre-temps { height: 22px; border: var(--bord); border-radius: 99px; background: var(--blanc); overflow: hidden; }
+.barre-temps > i { display: block; height: 100%; background: var(--noir); transition: width .25s linear; }
+.run.repos .barre-temps > i { background: var(--bleu); }
+.mot { display: flex; align-items: center; justify-content: center; min-height: 88px; padding: 10px 14px; background: var(--noir); color: var(--blanc); border-radius: 16px; font-family: var(--titre); font-size: clamp(26px, 8vw, 33px); line-height: 1.08; text-align: center; }
+.points { display: flex; gap: 8px; justify-content: center; }
+.points i { width: 12px; height: 12px; border: 2px solid var(--noir); border-radius: 50%; background: var(--blanc); }
+.points i.on { background: var(--noir); }
+.ensuite-mot { margin: 4px 0 -4px; font-family: var(--titre); font-size: 18px; text-transform: uppercase; text-align: center; }
+.run-boutons { display: flex; gap: 12px; }
+.run-boutons .btn { flex: 1; min-height: 60px; font-size: 18px; }
+.run-boutons .btn.etroit { flex: 0 0 72px; padding: 8px; }
+.btn.noir { background: var(--noir); color: var(--blanc); box-shadow: none; min-height: 66px; font-size: 22px; }
+@media (max-height: 700px) {   /* petits iPhone */
+  .run.plein { gap: 8px; }
+  .duo .figure { height: 110px; }
+  .etapes-geste { gap: 7px; } .etapes-geste li { font-size: 18px; }
+  .mot { min-height: 66px; }
 }
-.run.repos .run-etat, .run.pret .run-etat { background: var(--bleu); }
-.run.go .run-prog .jauge > i { background: var(--jaune); }
-.run-ensuite { margin: 0; font-weight: 800; }
-.chrono-grand { display: flex; justify-content: center; margin: 10px 0; }
-.chrono-grand .chrono-box { width: 58%; max-width: 240px; }
-.chrono-grand .chrono { font-size: 72px; }
-.card.ensuite { display: flex; align-items: center; gap: 12px; padding: 10px 14px 10px 6px; }
-.card.ensuite b { font-family: var(--titre); font-weight: 400; font-size: 20px; }
-.liens-seance { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 0 4px; margin-top: -6px; }
-.liens-seance .lien { font-size: 15px; padding: 8px 4px; }
-.chrono {
-  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  font-family: var(--titre); font-size: 46px; font-variant-numeric: tabular-nums;
-}
-.consignes { margin: 0; padding-left: 20px; font-weight: 700; font-size: 17px; display: flex; flex-direction: column; gap: 4px; }
-.run-boutons .btn { min-height: 52px; font-size: 16px; }
 .run.fin .confetti { font-size: 64px; animation: rebond .6s infinite alternate ease-in-out; }
 
 /* ---------- Écran des XP gagnés ---------- */
@@ -438,7 +450,6 @@ textarea.note { width: 100%; resize: vertical; min-height: 90px; font: inherit; 
 }
 .signal.flash { animation: signal-pop .25s ease-out; }
 @keyframes signal-pop { from { transform: scale(.7); } to { transform: scale(1); } }
-.run-centre.seul { justify-content: center; }
 
 /* ---------- Palier 4 : notifications et calendrier ---------- */
 .cloche {
@@ -543,15 +554,6 @@ textarea.note { width: 100%; resize: vertical; min-height: 90px; font: inherit; 
 .cl-nom { padding-left: 3px; }
 .rang.r0 { background: var(--creme); }
 
-/* Le bandeau XP de l'accueil */
-.bandeau-xp {
-  display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 14px; padding: 10px 12px; text-align: left; cursor: pointer;
-  background: var(--jaune); border: var(--bord); border-radius: 12px; box-shadow: var(--ombre-petite);
-}
-.bandeau-xp:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--noir); }
-.bx-txt { flex: 1; min-width: 0; font-size: 16px; }
-.bx-txt .jauge { margin-top: 5px; background: var(--blanc); }
-.bx-txt .jauge.xp > i { background: var(--orange); }
 .niveau-rond.petit { width: 40px; height: 40px; font-size: 18px; flex: none; background: var(--blanc); }
 button.niveau-card { display: block; width: 100%; text-align: left; font: inherit; color: var(--noir); cursor: pointer; }
 span.lien.voir { text-align: center; }
@@ -583,9 +585,6 @@ span.lien.voir { text-align: center; }
 /* Les duels */
 .fil-profil { background: none; border: 0; padding: 0; cursor: pointer; flex: none; line-height: 0; }
 .duel-recu .roi { display: flex; align-items: center; gap: 16px; }
-.duels-court { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; text-align: left; cursor: pointer; }
-.duels-court > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.duels-court .muted { display: block; }
 .duel.a-moi { background: #FFF4C2; }
 .duel-vs { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
 .duel-cote { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; background: none; border: 0; padding: 4px 0; cursor: pointer; line-height: 1.15; }
@@ -642,3 +641,46 @@ span.lien.voir { text-align: center; }
 .taux th:not(:first-child), .taux td:not(:first-child) { text-align: right; padding-left: 10px; white-space: nowrap; }
 .taux td { padding: 9px 0; border-top: 2px dashed #D9D1C2; overflow-wrap: anywhere; }
 .taux td .muted { display: block; font-size: 13px; }
+
+/* ---------- Version 6.2 : l'accueil ----------
+   Un seul bloc de couleur (.jour), un seul gros bouton. Le reste tient en lignes (.lg). */
+.salut { display: flex; align-items: center; gap: 14px; width: 100%; padding: 0; background: none; border: 0; text-align: left; color: var(--noir); }
+button.salut { cursor: pointer; }
+.sa-txt { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sa-txt b { display: block; font-family: var(--titre); font-weight: 400; font-size: 24px; line-height: 1.1; }
+.sa-txt > span { font-size: 16px; font-weight: 700; color: var(--gris); }
+.sa-niv { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; font-weight: 800; font-size: 12px; }
+.jour { display: flex; flex-direction: column; background: var(--orange); border: var(--bord); border-radius: 18px; box-shadow: 6px 6px 0 var(--noir); padding: 20px 18px 8px; }
+.jour.pause { background: #DCE4FF; padding-bottom: 18px; }
+.jour-q { margin: 0; font-family: var(--titre); font-size: 15px; text-transform: uppercase; }
+.jour h2 { font-size: clamp(30px, 9.6vw, 38px); margin: 8px 0; overflow-wrap: anywhere; }
+.jour-inf { margin: 0 0 16px; font-weight: 800; font-size: 18px; }
+.jour .btn { background: var(--noir); color: var(--blanc); box-shadow: none; min-height: 66px; font-size: 24px; }
+.jour .lien { margin-top: 4px; }
+.ligne-seule { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 16px; text-align: left; cursor: pointer; color: var(--noir); }
+.card.lignes { padding: 2px 16px; }
+.lg { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 13px 0; background: none; border: 0; border-bottom: 2px solid #E4DDCF; text-align: left; cursor: pointer; color: var(--noir); }
+.lg:last-child { border-bottom: 0; }
+.e { flex: none; width: 34px; font-size: 26px; line-height: 1; text-align: center; }
+.lg-txt { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; font-size: 17px; }
+.lg-txt b { display: block; font-weight: 800; }
+.lg-txt .muted { display: block; }
+.lg-txt .jauge { margin-top: 6px; }
+.sect { font-size: 22px; margin: 6px 0 -6px; }
+.rdv-accueil { padding: 16px; }
+.rdv-l1 { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 12px; margin-bottom: 12px; font-weight: 800; }
+.rdv-l1 b { font-family: var(--titre); font-weight: 400; font-size: 20px; }
+.piege { margin: 6px 0 0; font-weight: 800; font-size: 15px; }
+.piege b { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; background: var(--noir); color: var(--blanc); border-radius: 50%; font-size: 13px; }
+
+/* ---------- Version 6.2 : « J'ai fait autre chose » ---------- */
+.libre { display: flex; flex-direction: column; gap: 12px; }
+.libre h3 { margin: 10px 0 0; }
+.sports { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.sport { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 84px; padding: 8px 4px; background: var(--blanc); border: var(--bord); border-radius: 12px; box-shadow: var(--ombre-petite); font-weight: 800; font-size: 15px; line-height: 1.15; text-align: center; cursor: pointer; color: var(--noir); }
+.sport > span { font-size: 28px; line-height: 1; }
+.sport.on { background: var(--accent); }
+.duree { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.duree b { font-family: var(--titre); font-weight: 400; font-size: 38px; }
+.duree .rond { width: 60px; height: 60px; font-size: 30px; line-height: 1; }
+[data-accent="bleu"] .sport.on { color: var(--blanc); }
