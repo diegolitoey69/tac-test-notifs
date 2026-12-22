@@ -2,6 +2,8 @@
    TAC (Tous au Charbon) : le cerveau de l'appli, PALIER 1 (le socle)
    Version 1.1 : nouveau logo + têtes personnalisables
    Version 1.2 : têtes drôles, surnom + prénom, coach adjoint (code coach)
+   PALIER 5    : vie de groupe : fil du vestiaire, réactions, classement de la
+                 semaine, défis d'équipe (réactions et modèles : js/defis.js)
    PALIER 3    : tableau de bord du coach (alertes, feu de régularité,
                  qui a fait quoi, fiche joueur, notes privées)
    PALIER 2    : séances guidées, saisie libre, forme du jour, « flemme »,
@@ -30,6 +32,7 @@
   var C = window.TAC_CONFIG;
   var AV = window.TAC_AVATARS;
   var SE = window.TAC_SEANCES;
+  var GR = window.TAC_GROUPE;
   var app = document.getElementById("app");
 
   // Le "client Supabase" : le téléphone qui appelle la base de données
@@ -65,6 +68,11 @@
     notifs: [],        // palier 4 : mes notifications (les 50 dernières)
     matchWeeks: {},    // palier 4 : calendrier des matchs { "2027-01-04": 6 (samedi) ou null (pas de match) }
     p4missing: false,  // la base n'a pas encore reçu le script du palier 4
+    fil: [],           // palier 5 : les nouvelles du vestiaire, la plus récente d'abord
+    filMax: 15,        // combien de nouvelles on affiche (bouton « Voir plus »)
+    reacts: [],        // palier 5 : les réactions sous ces nouvelles
+    groupe: null,      // palier 5 : { classement, tac_semaine, defi }
+    p5missing: false,  // la base n'a pas encore reçu le script du palier 5
     run: null,         // la séance guidée en cours (chrono)
     result: null,      // l'écran de fin (XP gagnés) à afficher
     draft: {}          // saisies en cours (questionnaire, choix d'avatar...)
@@ -121,6 +129,8 @@
     if (/first_name/.test(m)) return "Prénom : 30 lettres maximum.";
     if (/DOUBLON/.test(m)) return "Déjà enregistrée, c'est bon !";
     if (/DUREE_INVALIDE/.test(m)) return "Durée : 5 minutes minimum.";
+    if (/DEFI_EN_COURS/.test(m)) return "Un défi est déjà en cours.";
+    if (/DATE_INVALIDE/.test(m)) return "Cette date est passée. Choisis-en une autre.";
     if (/PAS_DANS_EQUIPE/.test(m)) return "Tu n'es plus dans cette équipe.";
     if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return "Pas de réseau. Réessaie.";
     console.error(e);
@@ -190,6 +200,7 @@
     S.acts = []; S.levels = {}; S.statuses = {}; S.checkins = {}; S.cfg = null;
     S.teamActs = []; S.teamCheckins = []; S.notes = {}; S.p3missing = false;
     S.prefs = null; S.notifs = []; S.matchWeeks = {}; S.p4missing = false;
+    S.fil = []; S.filMax = 15; S.reacts = []; S.groupe = null; S.p5missing = false;
     S.p2missing = false; S.run = null; S.result = null;
     S.draft = {};
   }
@@ -270,7 +281,7 @@
       S.checkins = {};
       (ok(r[3]) || []).forEach(function (x) { S.checkins[x.user_id] = x; });
       S.cfg = ok(r[4]);
-      return Promise.all([loadPalier4(), S.role === "coach" ? loadCoach() : null]);
+      return Promise.all([loadPalier4(), loadGroupe(), S.role === "coach" ? loadCoach() : null]);
     });
   }
 
@@ -287,6 +298,24 @@
       S.prefs = r[0].data;
       S.matchWeeks = {};
       (r[1].data || []).forEach(function (x) { S.matchWeeks[x.monday] = x.day; });
+    });
+  }
+  // Palier 5 : le fil, les réactions, le classement et le défi en cours
+  function loadGroupe() {
+    var tid = S.team.id;
+    return Promise.all([
+      sb.rpc("team_group", { p_team: tid }),
+      sb.from("feed_events").select("id, user_id, kind, title, data, created_at").eq("team_id", tid)
+        .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(S.filMax + 1)
+    ]).then(function (r) {
+      if (r[0].error || r[1].error) { S.p5missing = true; return; }
+      S.p5missing = false;
+      S.groupe = r[0].data;
+      S.fil = r[1].data || [];
+      if (!S.fil.length) { S.reacts = []; return; }
+      return sb.from("feed_reactions").select("event_id, user_id, famille, code, created_at")
+        .in("event_id", S.fil.map(function (e) { return e.id; })).order("created_at")
+        .then(function (x) { S.reacts = x.data || []; });
     });
   }
   function loadNotifs() {
@@ -698,32 +727,200 @@
     return '<span class="tag ' + (lv.color === "jaune" ? "" : lv.color) + '">' + lv.label + '</span>';
   }
 
-  // Onglet 1 : Vestiaire (accueil)
+  // Onglet 1 : Vestiaire (accueil) : bonjour, défi en cours, classement, fil
   function tabVestiaire() {
     var others = S.members.length - 1;
-    var pile = S.members.slice(0, 7).map(function (m) { return AV.svg(m.profile.avatar, 44); }).join("");
-    var teamWeek = 0;
-    Object.keys(S.levels).forEach(function (k) { teamWeek += S.levels[k].week_sessions || 0; });
     return '<div class="card accent tilt-l"><h2>Salut ' + esc(S.profile.pseudo) + ' !</h2><p style="margin:0"><b>' + esc(phraseDuJour()) + '</b></p>' +
       (S.p2missing ? "" : '<button class="btn petit secondaire" style="margin-top:12px" data-action="goto" data-to="#/seance">' + (isVrac() ? "Mode en vrac · voir" : "Ma séance du jour") + '</button>') + '</div>' +
-      '<div class="card"><h3>Le vestiaire</h3>' +
-      '<div class="pile" style="margin:10px 0 12px">' + pile + '</div>' +
-      '<ul class="noms">' + S.members.map(function (m) { return '<li>' + AV.svg(m.profile.avatar, 28) + '<span>' + nom(m.profile) + roleTag(m) + levelChip(m.user_id) + '</span></li>'; }).join("") + '</ul>' +
-      '<p style="margin:0"><b>' + S.members.length + ' au charbon</b>' + (others === 0 ? " pour l'instant. Seul au monde." : ".") +
-      (S.p2missing ? "" : ' ' + teamWeek + ' séance' + (teamWeek > 1 ? "s" : "") + ' cette semaine.') + '</p>' +
-      (S.role === "coach" && others < 3 ? '<button class="btn petit jaune" style="margin-top:12px" data-action="goto" data-to="#/coach">Inviter mes joueurs</button>' : "") +
-      '</div>' +
-      '<div class="card locked"><span class="tag">Bientôt</span><h3 style="margin-top:8px">Le fil du vestiaire</h3><p class="muted" style="margin:0">Séances, défis, réactions : tout arrive ici.</p></div>';
+      (S.role === "coach" && others < 3 ? '<button class="btn petit jaune" data-action="goto" data-to="#/coach">Inviter mes joueurs</button>' : "") +
+      (S.p2missing || S.p5missing ? carteEquipe() : carteDefi(true) + carteClassement() + leFil());
   }
 
-  // Onglet 3 : Défis (vide pour l'instant, paliers 5 et 6)
-  function tabDefis() {
-    var exemples = [["Décolle ton cul du canapé", "Défi solo"], ["Je t'enrhume", "Duel"], ["Tir du parking", "Défi d'équipe"]];
-    return '<h1>Défis</h1>' +
-      '<div class="card accent tilt-r"><h3>Les défis arrivent bientôt.</h3><p style="margin:0"><b>Prépare tes excuses.</b></p></div>' +
-      exemples.map(function (e) {
-        return '<div class="card locked"><span class="tag blanc">' + e[1] + '</span><h3 style="margin-top:8px">' + e[0] + '</h3></div>';
+  // La liste de l'équipe (tant que le palier 5 n'est pas installé dans la base)
+  function carteEquipe() {
+    return '<div class="card"><h3>Le vestiaire</h3><ul class="noms">' + S.members.map(function (m) {
+      return '<li>' + AV.svg(m.profile.avatar, 28) + '<span>' + nom(m.profile) + roleTag(m) + levelChip(m.user_id) + '</span></li>';
+    }).join("") + '</ul></div>' +
+      '<div class="card locked"><span class="tag">Bientôt</span><h3 style="margin-top:8px">Le fil du vestiaire</h3><p class="muted" style="margin:0">Il arrive dès que ton coach a fini la mise à jour.</p></div>';
+  }
+
+  /* ---------- Palier 5 : la vie de groupe ---------- */
+  function membre(uid) { return S.members.filter(function (m) { return m.user_id === uid; })[0] || null; }
+  function pluriel(n, mot) { return n + " " + mot + (n > 1 ? "s" : ""); }
+
+  // La couronne du TAC de la semaine passée, à côté du surnom
+  function couronne(uid) {
+    return S.groupe && S.groupe.tac_semaine === uid ? ' <span class="couronne" role="img" aria-label="TAC de la semaine" title="TAC de la semaine">👑</span>' : "";
+  }
+
+  // --- Le classement ---
+  function ligneClassement(x) {
+    var m = membre(x.user_id); if (!m) return "";
+    return '<li class="' + (x.user_id === S.user.id ? "moi" : "") + '"><span class="rang r' + x.rang + '">' + x.rang + '</span>' + AV.svg(m.profile.avatar, 36) +
+      '<span class="cl-nom"><b>' + esc(m.profile.pseudo) + '</b>' + couronne(x.user_id) +
+      '<span class="muted">' + pluriel(x.seances, "séance") + '</span></span><b class="cl-xp">' + x.xp + ' XP</b></li>';
+  }
+  function classes() { return S.groupe.classement.filter(function (x) { return x.xp > 0 && membre(x.user_id); }); }
+
+  // Sur l'accueil : les 3 premiers, et moi si je suis plus loin
+  function carteClassement() {
+    var l = classes(), moi = l.filter(function (x) { return x.user_id === S.user.id; })[0];
+    var top = l.slice(0, 3);
+    if (moi && top.indexOf(moi) < 0) top.push(moi);
+    return '<div class="card"><h3>Classement de la semaine</h3>' +
+      (top.length ? '<ol class="classement">' + top.map(ligneClassement).join("") + '</ol>' +
+          (moi ? "" : '<p class="muted" style="margin:8px 0 0">Une séance et tu entres dedans.</p>')
+        : '<p style="margin:0"><b>Personne encore.</b> La première place est à prendre.</p>') +
+      '<button class="lien voir" data-action="goto" data-to="#/classement">Voir toute l\'équipe (' + S.members.length + ')</button></div>';
+  }
+
+  function screenClassement() {
+    var l = classes(), dedans = l.map(function (x) { return x.user_id; });
+    var reste = S.members.filter(function (m) { return dedans.indexOf(m.user_id) < 0; });
+    var roi = membre(S.groupe.tac_semaine);
+    return '<button class="lien retour" data-action="goto" data-to="#/vestiaire">← Retour</button><h1>Classement TAC</h1>' +
+      (roi ? '<div class="card jaune roi">' + AV.svg(roi.profile.avatar, 64) + '<div><span class="tag blanc">👑 TAC de la semaine</span><h2>' + esc(roi.profile.pseudo) + '</h2>' +
+        '<p style="margin:0">Meilleur total de la semaine dernière.</p></div></div>' : "") +
+      '<div class="card"><h3>Cette semaine</h3>' + (l.length ? '<ol class="classement">' + l.map(ligneClassement).join("") + '</ol>'
+        : '<p style="margin:0"><b>Personne encore.</b> La première place est à prendre.</p>') + '</div>' +
+      (reste.length ? '<div class="card"><h3>' + (l.length ? "Le reste du vestiaire" : "Le vestiaire") + '</h3><ul class="noms" style="margin:0">' + reste.map(function (m) {
+        return '<li>' + AV.svg(m.profile.avatar, 28) + '<span>' + nom(m.profile) + couronne(m.user_id) + roleTag(m) + levelChip(m.user_id) + '</span></li>';
+      }).join("") + '</ul></div>' : "") +
+      '<p class="muted">On compte les XP depuis lundi, et tout repart à zéro le lundi suivant. À égalité : celui qui a fait le plus de séances, puis le premier arrivé.</p>';
+  }
+
+  // --- Le fil du vestiaire ---
+  function quandFil(iso) {
+    var min = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
+    if (min < 1) return "à l'instant";
+    if (min < 60) return "il y a " + min + " min";
+    var d = new Date(iso), h = d.getHours() + "h" + pad(d.getMinutes());
+    if (dateKey(d) === todayKey()) return "aujourd'hui, " + h;
+    if (dateKey(d) === dateKey(addDays(new Date(), -1))) return "hier, " + h;
+    return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "short" });
+  }
+  // Une nouvelle = un dessin, une phrase, un détail
+  function texteFil(e) {
+    var x = e.data || {}, m = membre(e.user_id), n = '<b>' + esc(m ? m.profile.pseudo : "Un ancien") + '</b>' + couronne(e.user_id), t = esc(e.title);
+    var tete = m ? AV.svg(m.profile.avatar, 44) : '<span class="fil-emoji">👤</span>';
+    switch (e.kind) {
+      case "seance": return [tete, n + (x.libre ? " a noté " : " a fini ") + '<b>' + t + '</b>', x.minutes + " min" + (x.xp ? " · +" + x.xp + " XP" : "")];
+      case "niveau": return [tete, n + ' passe <b>niveau ' + x.niveau + '</b>', titre(x.niveau), "jaune"];
+      case "arrivee": return [tete, n + ' rejoint le vestiaire', "Bienvenue au charbon"];
+      case "tac_semaine": return [tete, n + ' est le <b>TAC de la semaine</b> 👑', x.xp + " XP la semaine dernière", "jaune"];
+      case "defi_lance": return ['<span class="fil-emoji">📣</span>', 'Nouveau défi : <b>' + t + '</b>', x.target + " " + esc(x.unite) + " à nous tous", "bleu-clair"];
+      case "defi_reussi": return ['<span class="fil-emoji">🏆</span>', 'Défi réussi : <b>' + t + '</b>', x.target + " " + esc(x.unite) + ", c'est plié", "jaune"];
+      default: return ['<span class="fil-emoji">🏁</span>', 'Défi terminé : <b>' + t + '</b>', x.n + " sur " + x.target + ". On remet ça ?"];
+    }
+  }
+  function reaction(code) { return GR.REACTIONS.filter(function (r) { return r.code === code; })[0]; }
+  function ligneFil(e) {
+    var t = texteFil(e), rs = S.reacts.filter(function (r) { return r.event_id === e.id && membre(r.user_id) && reaction(r.code); });
+    var ouvert = S.draft.reagir === e.id, amoi = e.user_id === S.user.id;
+    function mienne(code) { return rs.some(function (r) { return r.user_id === S.user.id && r.code === code; }); }
+    function qui(code) { return rs.filter(function (r) { return r.code === code; }).map(function (r) { return membre(r.user_id).profile.pseudo; }).join(", "); }
+    // Les emojis : un compteur. Les phrases : une petite bulle signée.
+    var emojis = GR.REACTIONS.filter(function (r) { return r.famille === "emoji" && qui(r.code); }).map(function (r) {
+      var n = rs.filter(function (x) { return x.code === r.code; }).length;
+      return '<span class="reac' + (mienne(r.code) ? " mienne" : "") + '" title="' + esc(qui(r.code)) + '" aria-label="' + r.texte + " : " + esc(qui(r.code)) + '">' + r.emoji + " " + n + '</span>';
+    }).join("");
+    var bulles = rs.filter(function (r) { return r.famille === "phrase"; }).map(function (r) {
+      var x = reaction(r.code);
+      return '<span class="bulle' + (r.user_id === S.user.id ? " mienne" : "") + '">' + x.emoji + ' <b>' + esc(membre(r.user_id).profile.pseudo) + '</b> ' + x.texte + '</span>';
+    }).join("");
+    function choix(fam) {
+      return GR.REACTIONS.filter(function (r) { return r.famille === fam; }).map(function (r) {
+        return '<button class="' + (mienne(r.code) ? "on" : "") + '" aria-pressed="' + mienne(r.code) + '" aria-label="' + r.texte + '" data-action="reagir" data-id="' + e.id + '" data-code="' + r.code + '" data-fam="' + fam + '">' +
+          r.emoji + (fam === "phrase" ? " " + r.texte : "") + '</button>';
       }).join("");
+    }
+    return '<article class="fil-item ' + (t[3] || "") + '"><div class="fil-tete">' + t[0] + '<div class="fil-corps"><p>' + t[1] + '</p><p class="muted">' + t[2] + ' · ' + quandFil(e.created_at) + '</p></div>' +
+      (amoi ? "" : '<button class="btn-reagir" aria-label="' + (ouvert ? "Fermer" : "Réagir") + '" aria-expanded="' + ouvert + '" data-action="ouvrirReagir" data-id="' + e.id + '">' + (ouvert ? "✕" : "🙂<b>+</b>") + '</button>') + '</div>' +
+      (bulles ? '<div class="fil-bulles">' + bulles + '</div>' : "") +
+      (emojis ? '<div class="fil-bas">' + emojis + '</div>' : "") +
+      (ouvert ? '<div class="palette"><div class="pal-emojis">' + choix("emoji") + '</div><div class="pal-phrases">' + choix("phrase") + '</div></div>' : "") +
+      '</article>';
+  }
+  function leFil() {
+    var l = S.fil.slice(0, S.filMax);
+    return '<div style="margin:8px 0 -6px"><h2 style="margin:0">Le fil du vestiaire</h2><p class="muted" style="margin:2px 0 0">Touche 🙂+ pour réagir.</p></div>' +
+      (l.length ? '<div class="fil">' + l.map(ligneFil).join("") + '</div>' +
+          (S.fil.length > S.filMax ? '<button class="btn secondaire petit" data-action="filPlus">Voir plus</button>' : "")
+        : '<div class="card"><p style="margin:0"><b>Silence radio.</b> La première séance ouvre le bal.</p></div>');
+  }
+
+  // --- Le défi d'équipe ---
+  function jourLong(iso) { return new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }); }
+  function resteJours(iso) {
+    var n = Math.round((new Date(iso + "T12:00:00") - new Date(todayKey() + "T12:00:00")) / 86400000);
+    return n <= 0 ? "Dernier jour" : n === 1 ? "Fini demain soir" : "Encore " + n + " jours";
+  }
+  function modeleDefi(key) { return GR.DEFIS.filter(function (x) { return x.key === key; })[0] || { emoji: "🏀", txt: "" }; }
+  function totalDefi(d) { return Math.floor(d.parts.reduce(function (a, x) { return a + Number(x.n); }, 0)); }
+  function carteDefi(court) {
+    var d = S.groupe && S.groupe.defi;
+    if (!d) return "";
+    var n = totalDefi(d), pct = d.done_at ? 100 : Math.min(100, Math.round(100 * n / d.target)), mod = modeleDefi(d.key);
+    var parts = d.parts.filter(function (x) { return membre(x.user_id); });
+    var tete = '<span class="tag ' + (d.done_at ? "" : "blanc") + '">' + (d.done_at ? "🏆 Réussi" : "Défi d'équipe") + '</span>' +
+      '<h2 style="margin:8px 0 4px">' + mod.emoji + ' ' + esc(d.title) + '</h2>' +
+      '<div class="jauge xp grosse" role="img" aria-label="' + n + ' sur ' + d.target + '">' + (pct ? '<i style="width:' + Math.max(4, pct) + '%"></i>' : "") + '</div>' +
+      '<p style="margin:6px 0 0"><b>' + n + ' / ' + d.target + '</b> ' + esc(d.unite) + ' · ' + (d.done_at ? "Bien joué l'équipe" : resteJours(d.ends_on)) + '</p>';
+    if (court) return '<button class="card bleu-clair defi-court" data-action="goto" data-to="#/defis">' + tete + '</button>';
+    return '<div class="card bleu-clair">' + tete + (mod.txt ? '<p style="margin:8px 0 0">' + esc(mod.txt) + '</p>' : "") +
+      '<p class="muted" style="margin:4px 0 0">Jusqu\'au ' + jourLong(d.ends_on) + ' compris.' + (d.metric === "joueurs" ? "" : " Maximum par jour et par joueur : " + (d.metric === "minutes" ? "120 minutes" : d.metric === "km" ? "30 km" : "2 séances") + ".") +
+      (d.metric === "km" ? " Note ta course dans « J'ai fait autre chose », avec la distance." : "") + '</p></div>' +
+      (parts.length ? '<div class="card"><h3>Ils y sont allés</h3><ul class="noms" style="margin:0">' + parts.map(function (x) {
+        return '<li>' + AV.svg(membre(x.user_id).profile.avatar, 32) + '<span style="flex:1"><b>' + esc(membre(x.user_id).profile.pseudo) + '</b></span>' +
+          '<b>' + (d.metric === "joueurs" ? "✅" : "+" + String(Math.round(x.n * 10) / 10).replace(".", ",")) + '</b></li>';
+      }).join("") + '</ul></div>' : '<div class="card"><p style="margin:0"><b>Personne encore.</b> Qui ouvre le compteur ?</p></div>');
+  }
+
+  // Les dimanches proposés comme date de fin (le week-end, on vise le suivant)
+  function dimanches() {
+    var d0 = addDays(weekStart(), weekday(new Date()) >= 6 ? 13 : 6);
+    return [0, 7, 14].map(function (k) { return dateKey(addDays(d0, k)); });
+  }
+  // L'objectif conseillé : taille de l'équipe × durée
+  function cibleDefi(m, fin) {
+    var jours = Math.round((new Date(fin + "T12:00:00") - new Date(todayKey() + "T12:00:00")) / 86400000) + 1;
+    var n = m.par * S.members.length * (m.metric === "joueurs" ? 1 : jours / 7);
+    return Math.max(m.metric === "joueurs" ? 1 : 2 * m.pas, Math.round(n / m.pas) * m.pas);
+  }
+  function uniteDefi(m) {
+    return (m.metric === "minutes" ? "minutes" : m.metric === "km" ? "km en courant" : m.metric === "joueurs" ? "joueurs actifs" : "séances") +
+      (m.pilier ? { cardio: " de cardio", renfo: " de renfo", mobilite: " de mobilité" }[m.pilier] : "");
+  }
+  function whatsappDefi(d) {
+    return "📣 Défi d'équipe : " + d.title + " " + modeleDefi(d.key).emoji + "\n" + d.target + " " + d.unite + " à nous tous, jusqu'au " + jourLong(d.ends_on) + ".\n" +
+      "Ça se passe sur TAC, onglet Défis. Tous au charbon !\n" + location.origin + location.pathname + "#/defis";
+  }
+
+  // Onglet 3 : Défis
+  function tabDefis() {
+    var bientot = '<div class="card locked"><span class="tag">Bientôt</span><h3 style="margin-top:8px">Je t\'enrhume</h3><p class="muted" style="margin:0">Les duels entre joueurs. Prépare tes excuses.</p></div>';
+    if (S.p2missing || S.p5missing) return '<h1>Défis</h1>' + bientot;
+    var d = S.groupe.defi, coach = S.role === "coach";
+    if (S.draft.defi && coach) return screenLancerDefi();
+    return '<h1>Défis</h1>' +
+      (d ? carteDefi(false) + (coach && !d.done_at ? '<a class="btn whatsapp petit" href="https://wa.me/?text=' + encodeURIComponent(whatsappDefi(d)) + '" target="_blank" rel="noopener">Prévenir sur WhatsApp</a>' +
+            '<button class="lien" data-action="annulerDefi">Annuler ce défi</button>' : "")
+        : coach ? "" : '<div class="card accent tilt-r"><h3>Pas de défi en ce moment.</h3><p style="margin:0"><b>Le coach mijote un truc. Prépare tes excuses.</b></p></div>') +
+      (coach && (!d || d.done_at) ? '<h2 style="margin-top:8px">Lancer un défi d\'équipe</h2><div class="choix">' + GR.DEFIS.map(function (m) {
+        return '<button data-action="choisirDefi" data-k="' + m.key + '">' + m.emoji + ' ' + esc(m.nom) + '<span class="muted">' + esc(m.txt) + '</span></button>';
+      }).join("") + '</div>' : "") + bientot;
+  }
+  function screenLancerDefi() {
+    var f = S.draft.defi, m = modeleDefi(f.key);
+    return '<button class="lien retour" data-action="defiRetour">← Retour</button><h1>' + m.emoji + ' ' + esc(m.nom) + '</h1><p style="margin:-8px 0 0">' + esc(m.txt) + '</p>' +
+      '<div class="card"><p class="reglage" style="margin-top:0">L\'objectif, à vous tous</p><div class="cible"><button class="rond" aria-label="Moins" data-action="defiCible" data-v="-1">−</button>' +
+      '<div><b>' + f.target + '</b><span>' + uniteDefi(m) + '</span></div><button class="rond" aria-label="Plus" data-action="defiCible" data-v="1">+</button></div>' +
+      '<p class="muted" style="margin:10px 0 0">Calculé pour ' + pluriel(S.members.length, "membre") + '.' + (m.metric === "joueurs" ? " Garde de la marge : il y a toujours un absent." : "") + '</p></div>' +
+      '<p class="reglage">Jusqu\'au</p><div class="chips">' + dimanches().map(function (x) {
+        return '<button class="chip ' + (f.fin === x ? "on" : "") + '" data-action="defiFin" data-v="' + x + '">' + new Date(x + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }) + '</button>';
+      }).join("") + '</div>' +
+      '<button class="btn" data-action="lancerDefi">Lancer le défi</button>' +
+      '<p class="muted center" style="margin:0">Toute l\'équipe est prévenue. Entre 22 h et 8 h, ça ne sonne pas.</p>';
   }
 
   // Onglet 4 : Moi
@@ -753,7 +950,7 @@
   /* ---------- Palier 4 : les notifications ---------- */
   var MODES_NOTIF = {
     tout:      { court: "Tout", nom: "Tout", txt: "Tes rappels, et toutes les nouvelles de l'équipe : niveaux, nouveaux joueurs…" },
-    essentiel: { court: "L'essentiel", nom: "Seulement ce qui me concerne", txt: "Tes rappels de séance, la relance si tu décroches. Les nouvelles de l'équipe restent dans la cloche, sans sonner." },
+    essentiel: { court: "L'essentiel", nom: "Seulement ce qui me concerne", txt: "Tes rappels de séance, la relance si tu décroches, les défis d'équipe. Les nouvelles de l'équipe restent dans la cloche, sans sonner." },
     aucune:    { court: "Aucune", nom: "Aucune", txt: "Rien ne sonne. Tout reste dans la cloche 🔔." }
   };
   var MOMENTS = [["", "Non merci"], ["matin", "Matin · 8h30"], ["midi", "Midi · 12h30"], ["apresmidi", "Après-midi · 16h30"], ["soir", "Soir · 20h30"]];
@@ -976,6 +1173,7 @@
         // 2. Le match de la semaine (et le calendrier)
         weekMatchCard() +
         (S.p4missing ? "" : '<button class="lien" style="align-self:flex-start;padding-left:0;margin-top:-8px" data-action="goto" data-to="#/coach/matchs">📅 Remplir le calendrier des matchs</button>') +
+        (S.p5missing ? "" : '<button class="lien" style="align-self:flex-start;padding-left:0;margin-top:-14px" data-action="goto" data-to="#/defis">📣 ' + (S.groupe.defi && !S.groupe.defi.done_at ? "Voir le défi d\'équipe" : "Lancer un défi d\'équipe") + '</button>') +
         // 3. Qui a fait quoi
         '<h2 style="margin-top:8px">Qui a fait quoi</h2>' + activiteRecente() +
         // 4. L'objectif de l'équipe
@@ -1387,7 +1585,7 @@
       (sport ? '<p class="reglage">Ça travaille surtout…</p>' + chips("pilier", ["cardio", "renfo", "mobilite"].map(function (p) { return [p, SE.PILIERS[p].emoji + " " + SE.PILIERS[p].nom]; }), pil) : "") +
       '<p class="reglage">Combien de temps ?</p>' + chips("duree", [[10, "10 min"], [20, "20 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "1 h 30"]], d.duree) +
       '<label class="champ" style="font-weight:700">Ou tape les minutes<input class="input" name="minutes" type="text" inputmode="numeric" maxlength="3" autocomplete="off" value="' + esc(d.dureeTapee || "") + '" placeholder="Ex : 25"></label>' +
-      (isCourse ? '<label class="champ" style="font-weight:700">Distance en km <span class="muted">(facultatif)</span><input class="input" name="distance" type="text" inputmode="decimal" maxlength="5" autocomplete="off" placeholder="Ex : 5,2"></label>' : "") +
+      (isCourse ? '<label class="champ" style="font-weight:700">Distance en km <span class="muted">(facultatif)</span><input class="input" name="distance" type="text" inputmode="decimal" maxlength="5" autocomplete="off" value="' + esc(d.distTapee || "") + '" placeholder="Ex : 5,2"></label>' : "") +
       '<p class="reglage">C\'était comment ?</p>' + chips("ressenti", RESSENTIS.map(function (r) { return [r[0], r[1] + " " + r[2]]; }), d.ressenti) +
       '<p class="muted" style="margin:0">20 min ou plus : +' + XP_RULES.complete + ' XP. Moins : +' + XP_RULES.courte + ' XP.</p>' +
       '<button class="btn" type="submit">Valider</button></form>';
@@ -1905,6 +2103,8 @@
       var d = S.draft, k = el.dataset.k, v = el.dataset.v;
       var typed = document.querySelector('input[name="minutes"]');
       d.dureeTapee = typed ? typed.value : d.dureeTapee;
+      var dist = document.querySelector('input[name="distance"]');
+      d.distTapee = dist ? dist.value : d.distTapee;      // sinon la distance s'efface au toucher suivant
       if (k === "duree" || k === "ressenti") v = Number(v);
       d[k] = v;
       if (k === "sport") { var x = LIBRES.filter(function (l) { return l[0] === v; })[0]; d.pilier = x && x[1]; }
@@ -1946,6 +2146,53 @@
       return busy(el, function () {
         return sb.rpc("set_match_week", { p_team: S.team.id, p_monday: el.dataset.monday, p_day: hab || !v ? null : Number(v), p_habituel: hab })
           .then(ok).then(function () { var y = window.scrollY; return reload().then(function () { window.scrollTo(0, y); }); });
+      });
+    },
+    // --- Palier 5 : le fil et les défis ---
+    ouvrirReagir: function (el) {
+      var id = Number(el.dataset.id);
+      S.draft.reagir = S.draft.reagir === id ? null : id; surPlace();
+    },
+    reagir: function (el) {
+      var id = Number(el.dataset.id), code = el.dataset.code, fam = el.dataset.fam, uid = S.user.id;
+      if (S.reagitEnCours) return;
+      S.reagitEnCours = true;
+      function aMoi(r) { return r.event_id === id && r.user_id === uid && r.famille === fam; }
+      var avant = S.reacts, deja = avant.some(function (r) { return aMoi(r) && r.code === code; });
+      // On l'affiche tout de suite, la base suit derrière
+      S.reacts = avant.filter(function (r) { return !aMoi(r); });
+      if (!deja) S.reacts.push({ event_id: id, user_id: uid, famille: fam, code: code, created_at: new Date().toISOString() });
+      S.draft.reagir = null; surPlace();
+      return sb.rpc("react", { p_event: id, p_code: code }).then(ok).catch(function (e) {
+        S.reacts = avant; surPlace(); toast(errMsg(e), true);
+      }).then(function () { S.reagitEnCours = false; });
+    },
+    filPlus: function (el) {
+      return busy(el, function () { S.filMax += 20; return loadGroupe().then(surPlace); });
+    },
+    choisirDefi: function (el) {
+      var m = modeleDefi(el.dataset.k), fin = dimanches()[0];
+      S.draft.defi = { key: m.key, fin: fin, target: cibleDefi(m, fin) }; render();
+    },
+    defiRetour: function () { S.draft.defi = null; render(); },
+    defiCible: function (el) {
+      var f = S.draft.defi, m = modeleDefi(f.key), max = m.metric === "joueurs" ? S.members.length : 20000;
+      f.target = Math.min(max, Math.max(1, f.target + Number(el.dataset.v) * m.pas)); surPlace();
+    },
+    defiFin: function (el) {
+      var f = S.draft.defi; f.fin = el.dataset.v; f.target = cibleDefi(modeleDefi(f.key), f.fin); surPlace();
+    },
+    lancerDefi: function (el) {
+      var f = S.draft.defi, m = modeleDefi(f.key);
+      return busy(el, function () {
+        return sb.rpc("launch_challenge", { p_team: S.team.id, p_key: m.key, p_title: m.nom, p_metric: m.metric, p_pillar: m.pilier, p_target: f.target, p_ends_on: f.fin })
+          .then(ok).then(function () { S.draft.defi = null; toast("Défi lancé. Tous au charbon !"); return reload(); });
+      });
+    },
+    annulerDefi: function (el) {
+      if (!confirm("Annuler ce défi ? Il disparaît pour toute l'équipe. Les séances et les XP restent.")) return;
+      return busy(el, function () {
+        return sb.rpc("cancel_challenge", { p_team: S.team.id }).then(ok).then(function () { toast("Défi annulé."); return reload(); });
       });
     },
     npSet: function (el) { S.draft.np = S.draft.np || prefs(); S.draft.np[el.dataset.k] = el.dataset.v; var y = window.scrollY; render(); window.scrollTo(0, y); },
@@ -2141,6 +2388,21 @@
     return null;
   }
 
+  // Redessine sans bouger la page
+  function surPlace() { var y = window.scrollY; render(); window.scrollTo(0, y); }
+
+  // Quand on revient sur l'appli, le fil et le défi se remettent à jour tout seuls
+  var dernierRetour = Date.now();
+  document.addEventListener("visibilitychange", function () {
+    function calme() {
+      return S.ready && S.user && S.team && !S.error && !S.p2missing && !S.run && !S.result && !pendingStep() && !S.draft.defi && !S.draft.reagir && !S.draft.vrac && !S.draft.pending &&
+        /^#\/(vestiaire|defis|classement)?$/.test(location.hash || "#/");
+    }
+    if (document.visibilityState !== "visible" || Date.now() - dernierRetour < 30000 || !calme()) return;
+    dernierRetour = Date.now();
+    Promise.all([loadGroupe(), S.p4missing ? null : loadNotifs()]).then(function () { if (calme()) surPlace(); }).catch(function () {});
+  });
+
   function render() {
     var hash = location.hash || "#/";
     var html, accent = "var(--orange)";
@@ -2182,6 +2444,7 @@
           if (hash === "#/seances") { tabId = "seance"; body = screenCatalogue(); }
           else if (hash === "#/seance/libre") { tabId = "seance"; body = screenLibre(); }
           else if (hash.indexOf("#/seance/") === 0) { tabId = "seance"; body = screenDetail(decodeURIComponent(hash.slice(9))); }
+          else if (hash === "#/classement" && !S.p5missing) { tabId = "vestiaire"; body = screenClassement(); }
           else if (hash === "#/moi/historique") { tabId = "moi"; body = screenHistorique(); }
           else if (hash === "#/moi/notifs" && !S.p4missing) { tabId = "moi"; body = screenReglagesNotifs(); }
           else if (hash === "#/notifs" && !S.p4missing) { tabId = "moi"; body = screenCloche(); ouvrirCloche(); }
