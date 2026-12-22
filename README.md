@@ -20,6 +20,7 @@ C'est un **site web qui s'installe sur l'écran d'accueil** (une "PWA"), sans é
 | `js/app.js` | Tout le fonctionnement : écrans, boutons, règles | Ajouter un écran, changer un texte |
 | `js/seances.js` | Les 21 séances, les 41 exercices (consignes + petits bonshommes) | Ajouter ou modifier une séance |
 | `js/defis.js` | Les réactions du fil et les modèles de défis d'équipe | Ajouter une réaction, un défi, changer un objectif |
+| `js/badges.js` | Les 16 badges de la semaine et le badge « en vrac » (dessins, noms, phrases) | Changer une phrase de badge |
 | `js/avatars.js` | Les têtes drôles (teint, coupes, couleurs, barbes et moustaches, expressions, fonds) | Ajouter une coupe, retoucher un dessin |
 | `img/` | Les logos TAC et Tous au charbon (dessins SVG) | Nouveau logo |
 | `css/style.css` | Couleurs, typo, formes | Changer le look (couleurs en haut du fichier) |
@@ -32,6 +33,7 @@ C'est un **site web qui s'installe sur l'écran d'accueil** (une "PWA"), sans é
 | `supabase/palier3.sql` | Notes privées du coach, XP de la mobilité | Changer les XP de la mobilité |
 | `supabase/palier4.sql` | Notifications, calendrier des matchs | Changer les textes des notifs (fonction `tac_textes`) ou leurs heures |
 | `supabase/palier5.sql` | Fil du vestiaire, réactions, classement, défis d'équipe | Ajouter une réaction (fonction `tac_reaction`) |
+| `supabase/palier6.sql` | Badges de la semaine, duels, XP bonus, profils | Changer les règles des badges (fonction `tac_badge`), les XP d'un duel (`tac_finir_duels`) |
 | `GUIDE-INSTALLATION.md` | Mise en ligne pas à pas | — |
 
 ## Les têtes (avatars)
@@ -85,19 +87,23 @@ Attention aux apostrophes : dans un texte entouré de `'...'`, écris `\'` (exem
 | `health_data` | Taille, poids, date d'accord | Soi + le coach |
 | `activities` | Séances faites : durée, ressenti, XP (écrites seulement par la fonction `log_activity`) | Soi + le coach |
 | `checkins` | Forme du jour (fatigue 1 à 5) | Soi + le coach |
-| `member_status` | Mode « en vrac » (indispo), sans raison | Soi + le coach |
+| `member_status` | Mode « en vrac » (indispo), sans raison | Soi + le coach. L'équipe sait seulement oui ou non (fonction `team_duels`) |
 
 | `feed_events` | Le fil : nom de la séance, durée, XP, niveaux, arrivées, défis | L'équipe |
 | `feed_reactions` | Les réactions du fil | L'équipe |
 | `team_challenges` | Les défis d'équipe | L'équipe |
+| `duels` | Les duels | L'équipe pour ceux acceptés, les deux joueurs seulement pour les autres (fonction `team_duels`) |
+| `xp_bonus` | XP gagnés par un duel | Soi + le coach |
+| `weekly_badges` | Le badge de chaque semaine | Soi. L'équipe voit le badge porté et la collection |
+| `vrac_weeks` | Semaines passées en vrac | Personne (sert au calcul des badges) |
 
-Les coéquipiers voient le **niveau XP** des autres et, depuis le palier 5, le **nom, la durée et les XP** de leurs séances dans le fil. Jamais le ressenti, la forme ou le statut « en vrac ».
+Les coéquipiers voient le **niveau XP** des autres et, depuis le palier 5, le **nom, la durée et les XP** de leurs séances dans le fil. Depuis le palier 6, ils voient aussi **qui est en vrac**, jamais la raison ni depuis quand. Jamais le ressenti ni la forme.
 
 La sécurité est assurée **dans la base** par des règles (RLS) : même quelqu'un qui bricole l'appli ne peut pas lire les données d'une autre équipe. La clé écrite dans `js/config.js` est publique par conception.
 
 **Ne jamais** mettre dans ce dépôt la clé `secret` / `service_role` de Supabase ni le mot de passe de la base : le dépôt est public.
 
-Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (liste en tête de `supabase/palier1.sql`). Chaque palier a son fichier SQL, à lancer dans l'ordre (palier1, puis palier2, puis palier3, puis palier4, puis palier5...).
+Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (liste en tête de `supabase/palier1.sql`). Chaque palier a son fichier SQL, à lancer dans l'ordre (palier1, puis palier2, puis palier3, puis palier4, puis palier5, puis palier6...). **Si tu relances palier2, 3, 4 ou 5, relance palier6 juste après** : il remplace quelques-unes de leurs fonctions.
 
 ## La mobilité (version 3.0)
 
@@ -125,6 +131,16 @@ Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (l
 - **Classement** : XP depuis lundi 0 h (fonction `tac_classement`). À égalité : le plus de séances, puis le premier arrivé. Le premier de la semaine finie porte la couronne 👑 jusqu'au lundi suivant.
 - **Défi d'équipe** : un seul à la fois, lancé par un coach. Modèles dans `DEFIS` (`js/defis.js`). Limites par joueur et par jour : 2 séances, 120 minutes, 30 km (fonction `tac_challenge_parts`). Le défi ne donne pas d'XP en plus.
 - Toutes les 15 minutes, `tac_groupe_tick()` annonce le TAC de la semaine et clôt les défis finis. Pour couper : `select cron.unschedule('tac-groupe');`.
+
+## Badges, XP et duels (palier 6)
+
+- **Badge de la semaine** : le lundi à partir de 8 h, `tac_donner_badges` choisit un badge par membre (fonction `tac_badge`). Parmi les badges mérités, il prend celui que le joueur a eu le moins souvent, puis le plus rare. Quelqu'un en vrac pendant la semaine garde son badge d'avant.
+- **Écran XP** (`#/xp`) et **profil** (`#/joueur/...`) : `screenXp` et `screenJoueur` dans `js/app.js`.
+- **Total d'XP** = séances + bonus (`tac_xp_total`).
+- **Duels** : 1 lancé et 1 reçu par semaine, du lundi au samedi, 48 h pour répondre. On compte les XP des séances entre l'acceptation et dimanche minuit. Résultat le lundi à partir de 8 h, +25 XP au gagnant, comptés dans la nouvelle semaine. Phrases : `tac_duel_textes`.
+- **En vrac** : visible par toute l'équipe (petite tête sonnée à gauche de l'avatar, fonction `tete`), sans la raison. Les duels s'arrêtent sans vainqueur.
+- **En direct** : accueil, défis et classement se rafraîchissent toutes les 30 secondes (`RAFRAICHIR` dans `js/app.js`).
+- Toutes les 15 minutes, `tac_lundi_tick()` fait ce travail. Pour couper : `select cron.unschedule('tac-lundi');`.
 
 ## Le tableau de bord du coach (palier 3)
 
