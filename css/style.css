@@ -813,3 +813,9 @@ button.salut { cursor: pointer; }
 .souv .duo2 b { display: block; font-family: var(--titre); font-weight: 400; font-size: 22px; }
 .pile2 { display: flex; justify-content: center; flex-wrap: wrap; gap: 5px; margin-bottom: 14px; }
 .pile2.gauche { justify-content: flex-start; margin: 0; }
+
+/* Le schéma des 2 courses (navette, Yo-Yo) */
+.schema svg { width: 100%; display: block; margin: 4px 0 10px; }
+.schema text { font: 800 15px var(--texte); text-anchor: middle; }
+.schema ul { margin: 0; padding-left: 20px; }
+.schema li + li { margin-top: 5px; }
