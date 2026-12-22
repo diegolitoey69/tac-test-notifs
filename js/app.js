@@ -2,6 +2,7 @@
    TAC (Tous au Charbon) : le cerveau de l'appli, PALIER 1 (le socle)
    Version 1.1 : nouveau logo + têtes personnalisables
    Version 1.2 : têtes drôles, surnom + prénom, coach adjoint (code coach)
+   VERSION 6.5 : écran Séance, petits boutons « flemme » et « en vrac »
    VERSION 6.4 : espace coach plus clair, l'enseigne de l'équipe, réglages à part
    VERSION 6.3 : le « Charbonneur de la semaine », le fil du vestiaire se touche,
                  écran des badges d'une semaine (#/badges/AAAA-MM-JJ)
@@ -2012,6 +2013,13 @@
   }
 
   // Onglet 2 : Séance
+  // Dessinées ici : l'emoji « béquille » n'existe pas sur les téléphones un peu anciens
+  function bequille(x, angle) {
+    return '<g transform="translate(' + x + ' 0) rotate(' + angle + ' 0 16)" stroke="#111" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M-4.5 6 L0 21 L4.5 6 M-3 12.5 H3 M0 21 V28" fill="none"/><rect x="-7" y="2" width="14" height="5" rx="2.5" fill="#FF6B2C" stroke-width="2"/><path d="M-1.6 29.5 H1.6" stroke-width="3.4"/></g>';
+  }
+  var BEQUILLES = '<svg viewBox="0 0 40 32" width="33" height="27">' + bequille(11, 9) + bequille(29, -9) + '</svg>';
+
   function tabSeance() {
     if (S.p2missing) return '<h1>Séance</h1>' + p2MissingCard();
     if (isVrac()) {
@@ -2036,8 +2044,9 @@
         '<p style="margin:8px 0 0">' + pilTag(s.pilier) + ' <span class="tag blanc">' + SE.minutes(s, lv) + ' min</span>' + (s.dehors ? ' <span class="tag blanc">Dehors</span>' : "") + '</p></div>' +
         (reporte ? '<p class="muted center" style="margin:0">Reportée à demain… mais rien ne t\'empêche aujourd\'hui.</p>' : "") +
         '<button class="btn" data-action="startSession" data-id="' + s.id + '">C\'est parti</button>' +
-        '<div class="liens-seance"><button class="lien" data-action="goto" data-to="#/seance/' + s.id + '">Voir le détail</button>' +
-        '<button class="lien" data-action="flemme">J\'ai la flemme</button><button class="lien" data-action="vracAsk">Je suis en vrac</button></div>';
+        '<button class="lien voir-detail" data-action="goto" data-to="#/seance/' + s.id + '">Voir le détail de la séance</button>' +
+        '<div class="petits-choix"><button data-action="flemme"><span class="pc-dessin" aria-hidden="true">🦥</span>J\'ai la flemme</button>' +
+        '<button data-action="vracAsk"><span class="pc-dessin" aria-hidden="true">' + BEQUILLES + '</span>Je suis en vrac</button></div>';
     }
     return '<h1>Séance</h1>' +
       (jour ? '<p class="jour-banniere"><b>' + esc(jour.titre) + '.</b> ' + esc(jour.ligne) + '</p>' : "") +
