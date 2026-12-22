@@ -2,6 +2,7 @@
    TAC (Tous au Charbon) : le cerveau de l'appli, PALIER 1 (le socle)
    Version 1.1 : nouveau logo + têtes personnalisables
    Version 1.2 : têtes drôles, surnom + prénom, coach adjoint (code coach)
+   PALIER 7    : bilans, objectifs et mode trêve (tout est dans js/bilans.js)
    VERSION 6.5 : écran Séance, petits boutons « flemme » et « en vrac »
    VERSION 6.4 : espace coach plus clair, l'enseigne de l'équipe, réglages à part
    VERSION 6.3 : le « Charbonneur de la semaine », le fil du vestiaire se touche,
@@ -41,6 +42,7 @@
   var SE = window.TAC_SEANCES;
   var GR = window.TAC_GROUPE;
   var BA = window.TAC_BADGES;
+  var P7 = null;                    // palier 7 : les écrans de js/bilans.js (branchés tout en bas)
   var app = document.getElementById("app");
 
   // Le "client Supabase" : le téléphone qui appelle la base de données
@@ -91,6 +93,10 @@
     p6missing: false,  // la base n'a pas encore reçu le script du palier 6
     presence: null,    // version 6.1 : { rdvs, annules, reglages, coach } (coach = null pour un joueur)
     presMissing: false, // la base n'a pas encore reçu le script de la version 6.1
+    p7: null,          // palier 7 : { bilans, mesures, objectifs, treve, souvenirs }
+    p7missing: false,  // la base n'a pas encore reçu le script du palier 7
+    chrono: null,      // palier 7 : l'heure de départ du chrono de la navette
+    yo: null,          // palier 7 : le Yo-Yo ou la planche en cours
     run: null,         // la séance guidée en cours (chrono)
     result: null,      // l'écran de fin (XP gagnés) à afficher
     draft: {}          // saisies en cours (questionnaire, choix d'avatar...)
@@ -155,6 +161,13 @@
     if (/DUEL_LUI_VRAC/.test(m)) return "En vrac en ce moment : pas de duel.";
     if (/DUEL_VRAC/.test(m)) return "Pas de duel tant que tu es en pause.";
     if (/DUEL_TROP_TARD|DUEL_INTROUVABLE/.test(m)) return "Ce duel n'est plus disponible.";
+    if (/MESURE_INVALIDE/.test(m)) return "Ce chiffre n'est pas possible. Vérifie.";
+    if (/OBJECTIF_FERME/.test(m)) return "Les 7 jours sont passés. Vois ça avec ton coach.";
+    if (/OBJECTIF_VALIDE/.test(m)) return "Ton coach a déjà validé ton objectif.";
+    if (/BILAN_INTROUVABLE/.test(m)) return "Ce bilan a été effacé.";
+    if (/TREVE_EN_COURS/.test(m)) return "Une trêve est déjà lancée.";
+    if (/TREVE_DUREE_PETITE/.test(m)) return "Une petite trêve dure entre 7 et 35 jours.";
+    if (/TREVE_DUREE_ETE/.test(m)) return "Une trêve d'été dure entre 3 semaines et 3 mois.";
     if (/DOUBLON/.test(m)) return "Déjà enregistrée, c'est bon !";
     if (/DUREE_INVALIDE/.test(m)) return "Durée : 5 minutes minimum.";
     if (/DEFI_EN_COURS/.test(m)) return "Un défi est déjà en cours.";
@@ -232,6 +245,7 @@
     S.duels = null; S.bonus = []; S.mesBadges = []; S.profils = {}; S.badgesSemaine = {}; S.p6missing = false;
     S.presence = null; S.presMissing = false;
     S.coachVue = ""; S.couleur = null;
+    S.p7 = null; S.p7missing = false; S.chrono = null; S.yo = null;
     S.p2missing = false; S.run = null; S.result = null;
     S.draft = {};
   }
@@ -312,7 +326,7 @@
       S.checkins = {};
       (ok(r[3]) || []).forEach(function (x) { S.checkins[x.user_id] = x; });
       S.cfg = ok(r[4]);
-      return Promise.all([loadPalier4(), loadGroupe(), loadPalier6(), loadPresence(), S.role === "coach" ? loadCoach() : null]);
+      return Promise.all([loadPalier4(), loadGroupe(), loadPalier6(), loadPresence(), P7.charger(), S.role === "coach" ? loadCoach() : null]);
     });
   }
 
@@ -792,7 +806,7 @@
   // Règle : UN seul bloc de couleur et UN seul gros bouton. Ce qui est fait se replie en une ligne.
   function tabVestiaire() {
     var others = S.members.length - 1;
-    return enteteAccueil() + (S.p2missing ? p2MissingCard() : blocSeance()) + duelARepondre() + cartePresence() +
+    return enteteAccueil() + P7.bande() + P7.carteDemande() + (S.p2missing ? p2MissingCard() : blocSeance()) + duelARepondre() + cartePresence() + P7.carteAccueil(exig()) +
       (S.role === "coach" && others < 3 ? '<button class="btn petit jaune" data-action="goto" data-to="#/coach/inviter">Inviter mes joueurs</button>' : "") +
       (S.p2missing || S.p5missing ? carteEquipe() : blocEquipe() + leFil());
   }
@@ -964,6 +978,7 @@
         return '<button class="' + (compte[b.code] ? "" : "a-gagner") + (choisi === b ? " on" : "") + '" aria-label="' + esc(b.nom) + (compte[b.code] ? ", reçu " + compte[b.code] + " fois" : ", pas encore reçu") + '" data-action="voirBadge" data-code="' + b.code + '">' + BA.svg(b.code, 58) + (compte[b.code] > 1 ? '<span class="fois">×' + compte[b.code] + '</span>' : "") + '</button>' +
           (choisi === b ? '<div class="badge-detail"><b class="bd-nom">' + esc(b.nom) + '</b><span>' + esc(b.pour) + '</span>' + (compte[b.code] ? '<span class="muted">« ' + esc(b.txt) + ' »</span>' : '<span class="muted">Pas encore dans ta collection.</span>') + '</div>' : "");
       }).join("") + '</div></div>' +
+      P7.badgesTreve() +
       (S.mesBadges.length > 1 ? '<div class="card"><h3>Semaine par semaine</h3><ul class="gains">' + S.mesBadges.slice(0, 10).map(function (w) {
         var b = BA.badge(w.badge); if (!b) return "";
         return '<li>' + BA.svg(b.code, 38) + '<span class="g-txt"><b>' + esc(b.nom) + '</b><span class="muted">Semaine du ' + new Date(w.monday + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) + '</span></span></li>';
@@ -1252,6 +1267,7 @@
     var teteFil = !m ? '<span class="fil-emoji">👤</span>' : S.p6missing ? AV.svg(m.profile.avatar, 44)
       : '<button class="fil-profil" aria-label="Profil de ' + esc(m.profile.pseudo) + '" data-action="goto" data-to="' + lienProfil(m.user_id) + '">' + tete(m, 44) + '</button>';
     function gras(uid) { return '<b>' + esc(pseudoDe(uid)) + '</b>'; }
+    if (P7.texteFil(e)) return P7.texteFil(e);
     switch (e.kind) {
       case "seance": return [teteFil, n + (x.libre ? " a noté " : " a fini ") + '<b>' + t + '</b>', x.minutes + " min" + (x.xp ? " · +" + x.xp + " XP" : "")];
       case "niveau": return [teteFil, n + ' passe <b>niveau ' + x.niveau + '</b>', titre(x.niveau), "jaune"];
@@ -1272,7 +1288,7 @@
     if (e.kind === "badges") return S.p6missing ? null : "#/badges/" + e.cle.slice(7);     // cle = "badges:" + le lundi de la semaine jugée
     if (e.kind === "tac_semaine") return "#/classement";
     if (/^(defi|duel)_/.test(e.kind)) return "#/defis";
-    return null;
+    return P7.lienFil(e);
   }
   function reaction(code) { return GR.REACTIONS.filter(function (r) { return r.code === code; })[0]; }
   function ligneFil(e) {
@@ -1400,6 +1416,7 @@
       '<div class="choix">' +
       (S.p2missing || S.p6missing ? "" : '<button data-action="goto" data-to="#/xp">Mes XP et mes badges <span class="muted">· ' + pluriel(S.mesBadges.length, "badge") + ' reçu' + (S.mesBadges.length > 1 ? "s" : "") + '</span></button>') +
       (S.p2missing ? "" : '<button data-action="goto" data-to="#/moi/historique">Mes séances <span class="muted">· ' + S.acts.length + '</span></button>') +
+      P7.boutonsMoi() +
       '<button data-action="goto" data-to="#/moi/profil">Modifier surnom, prénom et tête</button>' +
       '<button data-action="goto" data-to="#/moi/sante">Taille et poids <span class="muted">' + (S.health && (S.health.height_cm || S.health.weight_kg) ? "· renseignés" : "· facultatif") + '</span></button>' +
       (S.p4missing ? '<button data-action="askNotif">Notifications <span class="muted">· ' + notifLine + '</span></button>'
@@ -1550,6 +1567,7 @@
   //   rouge  = rien depuis plus de 8 jours
   function feu(m) {
     if (isVrac(m.user_id)) return "bleu";
+    if (exig().coupe) return "vert";                 // trêve d'été, semaine de coupure : on ne surveille personne
     var acts = actsOf(m.user_id), w = weekStart().getTime();
     if (compteObjectif(acts) >= exig().objectif) return "vert";
     var last = acts[0] ? daysSince(acts[0].done_at) : null;
@@ -1597,7 +1615,7 @@
     var n = S.team.name, club = S.team.clubs && S.team.clubs.name;
     return '<div class="enseigne ' + (S.couleur || "orange") + '">' + (club && club !== n ? '<span class="ens-club">' + esc(club) + '</span>' : "") +
       '<h1 class="' + (n.length <= 10 ? "" : n.length <= 16 ? "moyen" : "long") + '">' + esc(n) + '</h1>' +
-      '<p>' + S.members.length + ' au charbon' + (S.p2missing ? "" : ' · ' + exig().objectif + ' séances par semaine') + '</p></div>';
+      '<p>' + S.members.length + ' au charbon' + (S.p2missing ? "" : ' · ' + (exig().coupe ? 'semaine de coupure' : exig().objectif + ' séances par semaine')) + '</p></div>';
   }
 
   function blocSurveiller() {
@@ -1648,13 +1666,13 @@
     var obj = exig().objectif, attendu = S.members.length * obj, l = S.members.map(function (m) { return { m: m, f: feu(m), n: compteObjectif(actsOf(m.user_id)) }; });
     var faites = l.reduce(function (t, x) { return t + Math.min(obj, x.n); }, 0);
     l.sort(function (a, b) { return FEU_ORDRE[a.f] - FEU_ORDRE[b.f] || a.n - b.n || a.m.profile.pseudo.localeCompare(b.m.profile.pseudo); });
-    return '<div class="card lignes"><div class="coach-total"><p><b>L\'équipe cette semaine</b><b>' + faites + ' / ' + attendu + '</b></p>' +
+    return '<div class="card lignes"><div class="coach-total"><p><b>' + (obj ? 'L\'équipe cette semaine</b><b>' + faites + ' / ' + attendu : 'Semaine de coupure</b><b>Rien d\'obligatoire') + '</b></p>' +
       '<div class="jauge xp">' + (faites ? '<i style="width:' + Math.max(3, Math.round(100 * faites / attendu)) + '%"></i>' : "") + '</div></div>' + l.map(function (x) {
         var a = actsOf(x.m.user_id)[0], p = x.m.profile;
         var detail = x.f === "bleu" ? gris("En vrac, en pause") : x.f === "rouge" || !a ? '<span class="muted' + (x.f === "rouge" ? " alerte-txt" : "") + '">' + rienDepuis(x.m.user_id) + '</span>'
           : gris(esc(a.title) + (a.distance_km ? " " + String(a.distance_km).replace(".", ",") + " km" : "") + ", " + quand(a.done_at));
         return ligneCoach(AV.svg(p.avatar, 42), esc(p.pseudo) + (p.first_name && p.first_name !== p.pseudo ? ' <span class="prenom">' + esc(p.first_name) + '</span>' : ""), detail, ficheDe(x.m),
-          '<span class="cpt' + (x.n >= obj ? " ok" : "") + '">' + x.n + '/' + obj + '</span>');
+          obj ? '<span class="cpt' + (x.n >= obj ? " ok" : "") + '">' + x.n + '/' + obj + '</span>' : '<span class="cpt">' + x.n + '</span>');
       }).join("") + '</div>';
   }
 
@@ -1682,7 +1700,7 @@
         return '<div class="card" style="padding:14px"><div class="membre">' + AV.svg(m.profile.avatar, 48) + '<div class="nom">' + nom(m.profile) + roleTag(m) + '</div>' + levelTag(m.priv) + '</div></div>';
       }).join("") + '</div>';
     } else {
-      dash = blocSurveiller() + blocSemaine() +
+      dash = blocSurveiller() + blocSemaine() + P7.blocCoach() +
         '<h2 class="sect">Qui a fait quoi</h2><div class="onglets">' + [["", "Par joueur"], ["jours", "Au fil des jours"]].map(function (v) {
           return '<button class="' + (S.coachVue === v[0] ? "on" : "") + '" aria-pressed="' + (S.coachVue === v[0]) + '" data-action="coachVue" data-v="' + v[0] + '">' + v[1] + '</button>';
         }).join("") + '</div>' + (S.coachVue === "jours" ? vueJours() : vueJoueurs());
@@ -1698,7 +1716,7 @@
     var heures = g ? jours.map(function (j) { return g.entrainement[j] ? heureTxt(g.entrainement[j]) : ""; }).filter(Boolean).join(" et ") : "";
     return enteteCoach("Réglages de l'équipe", "#/coach") + '<div class="screen coach">' +
       (S.p2missing ? "" : '<h2 class="sect">Le rythme</h2><div class="card lignes">' +
-        ligneCoach("🎯", "Exigence : " + esc(exig().nom), gris(exig().objectif + " séances par semaine"), "#/coach/exigence") +
+        ligneCoach("🎯", "Exigence : " + esc(exigSaison().nom), gris(exigSaison().objectif + " séances par semaine"), "#/coach/exigence") +
         ligneCoach("🏀", jours.length ? "Entraînements : " + jours.map(function (j) { return JOURS_COURTS[j].toLowerCase(); }).join(", ") : "Aucun entraînement", gris(heures || "Choisir les jours"), "#/coach/jours") +
         (S.p4missing ? "" : ligneCoach("📅", c.match_day ? "Match : " + JOURS[c.match_day].toLowerCase() + (g && g.match ? ", " + heureTxt(g.match) : "") : "Match : ça varie", gris("Calendrier des 10 semaines"), "#/coach/matchs")) +
         (g ? ligneCoach("🏖️", "Heures, annulations, vacances", "", "#/coach/rdv") : "") + '</div>') +
@@ -1754,7 +1772,7 @@
       acts.forEach(function (a) { var t = new Date(a.done_at).getTime(); if (t >= deb && t < fin) c[a.pillar]++; });
       return { label: k === 0 ? "Cette sem." : k === 1 ? "Sem. -1" : "Sem. -" + k, c: c, n: c.renfo + c.mobilite + c.cardio };
     });
-    var maxN = Math.max(exig().objectif, semaines.reduce(function (a, s) { return Math.max(a, s.n); }, 0));
+    var maxN = Math.max(1, exig().objectif, semaines.reduce(function (a, s) { return Math.max(a, s.n); }, 0));
     var d = S.draft;
     if (d.noteFor !== uid) { d.noteFor = uid; d.note = S.notes[uid] ? S.notes[uid].note : ""; }
     return back + '<div class="screen">' +
@@ -1763,13 +1781,13 @@
       levelTag(m.priv) + roleTag(m) + '</div><span class="feu gros">' + FEUX[f] + '</span></div>' +
       (lv ? '<p style="margin:10px 0 0"><b>Niveau ' + lv.level + ' · ' + esc(titre(lv.level)) + '</b> <span class="muted">· ' + lv.xp + ' XP</span></p>' : "") +
       (f === "bleu" ? '<p style="margin:8px 0 0"><span class="tag orange">Indispo</span> <span class="muted">Pas de détail : c\'est privé.</span></p>' : '<p class="muted" style="margin:8px 0 0">' + FEUX[f] + ' ' + FEU_TEXTE[f] + '</p>') + '</div>' +
-      fichePresence(uid) +
+      fichePresence(uid) + P7.fiche(uid) +
       // 4 semaines
       '<div class="card"><h3>4 dernières semaines</h3><div class="barres">' + semaines.map(function (s) {
         return '<div class="barre-col"><div class="barre">' + ["cardio", "mobilite", "renfo"].map(function (p) {
           return s.c[p] ? '<i class="' + p + '" style="height:' + Math.round(100 * s.c[p] / maxN) + '%"></i>' : "";
         }).join("") + '<span class="obj" style="bottom:' + Math.round(100 * exig().objectif / maxN) + '%"></span></div><b>' + s.n + '</b><span class="muted">' + s.label + '</span></div>';
-      }).join("") + '</div><p class="muted legende">Orange cardio · bleu renfo · jaune mobilité. Trait : objectif ' + exig().objectif + '.</p></div>' +
+      }).join("") + '</div><p class="muted legende">Orange cardio · bleu renfo · jaune mobilité. ' + (exig().objectif ? 'Trait : objectif ' + exig().objectif + '.' : "") + '</p></div>' +
       // Forme
       '<div class="card"><h3>Forme déclarée</h3>' + (cks.length
         ? '<div class="formes">' + cks.slice(0, 7).reverse().map(function (c) {
@@ -1834,7 +1852,9 @@
     ambition:   { nom: "Ambition", pour: "Haut niveau régional, national", objectif: 5, parJour: 2, parSemaine: 6,
                   cibles: { renfo: 2, mobilite: 1, cardio: 2 } }
   };
-  function exig() { return EXIGENCES[(S.cfg && S.cfg.exigence) || "tranquille"]; }
+  function exigSaison() { return EXIGENCES[(S.cfg && S.cfg.exigence) || "tranquille"]; }
+  // En trêve, le rythme change tout seul (js/bilans.js, RYTHME_TREVE)
+  function exig() { return P7.rythme(exigSaison(), (S.cfg && S.cfg.exigence) || "tranquille") || exigSaison(); }
 
   var JOURS = ["", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
   var JOURS_COURTS = ["", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
@@ -1856,12 +1876,13 @@
     "Machine à transpirer en approche."
   ];
 
-  // Saisie libre : [nom enregistré, pilier, emoji]. « Course à pied » sert aussi au défi en km : ne pas le renommer.
+  // Saisie libre : [nom enregistré, pilier, emoji]. « Course à pied » sert au défi en km,
+  // « Séance de tirs » à l'objectif Adresse : ne pas les renommer.
   var LIBRES = [
     ["Course à pied", "cardio", "🏃"], ["Muscu", "renfo", "🏋️"], ["Foot", "cardio", "⚽"],
     ["Basket", "cardio", "🏀"], ["Vélo", "cardio", "🚴"], ["Natation", "cardio", "🏊"],
     ["Tennis / padel", "cardio", "🎾"], ["Combat", "cardio", "🥊"], ["Rando / marche", "cardio", "🥾"],
-    ["Yoga / mobilité", "mobilite", "🧘"], ["Autre", null, "✨"]
+    ["Yoga / mobilité", "mobilite", "🧘"], ["Séance de tirs", "cardio", "🎯"], ["Autre", null, "✨"]
   ];
 
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -1952,13 +1973,14 @@
       if (leg.length) return oldest(leg);
     }
     // Pilier le plus en retard (un pilier sans objectif passe après les autres)
-    var order = ["renfo", "mobilite", "cardio"].sort(function (a, b) {
+    // En trêve, à égalité, le cardio passe avant la mobilité
+    var order = (exig().treve && !exig().coupe ? ["renfo", "cardio", "mobilite"] : ["renfo", "mobilite", "cardio"]).sort(function (a, b) {
       return (cib[a] ? c[a] / cib[a] : 9) - (cib[b] ? c[b] / cib[b] : 9);
     });
     var pil = order[0];
     var list = SE.SEANCES.filter(function (s) { return s.pilier === pil && !s.moment; });
     if (myLevel() === "reprise") list = list.filter(function (s) { return ["C5", "C7", "R7"].indexOf(s.id) < 0; });
-    return oldest(list);
+    return oldest(P7.filtrer(list, exig(), c));
   }
 
   // La mobilité du jour : celle pas faite depuis le plus longtemps (cognitive comprise)
@@ -1997,12 +2019,13 @@
   // L'objectif de la semaine (fixé par l'exigence du coach) + les 3 jauges
   function jaugesCard() {
     var e = exig(), cib = e.cibles, c = weekByPillar(), total = compteObjectif(S.acts);
+    if (e.coupe) return '<div class="card"><h3>Semaine de coupure</h3><p style="margin:0">Rien d\'obligatoire. Repose-toi, marche, nage. Si tu bouges, ça compte quand même pour l\'équipe.</p></div>';
     return '<div class="card"><h3>Objectif de la semaine <span class="muted" style="font-family:var(--texte);font-size:15px">· ' + Math.min(total, e.objectif) + '/' + e.objectif + (total >= e.objectif ? " ✅" : "") + '</span></h3>' +
       '<div class="jauge xp" style="margin:6px 0 14px"><i style="width:' + Math.max(4, Math.min(100, Math.round(100 * total / e.objectif))) + '%"></i></div>' +
       '<div class="choix" style="gap:14px">' +
       ["renfo", "mobilite", "cardio"].map(function (p) {
         var x = SE.PILIERS[p], pct = cib[p] ? Math.min(100, Math.round(100 * c[p] / cib[p])) : (c[p] ? 100 : 0);
-        var lbl = cib[p] ? c[p] + '/' + cib[p] + (c[p] >= cib[p] ? " ✅" : "") : (c[p] ? c[p] + " · bonus" : "bonus : l'entraînement s'en charge");
+        var lbl = cib[p] ? c[p] + '/' + cib[p] + (c[p] >= cib[p] ? " ✅" : "") : (c[p] ? c[p] + " · bonus" : e.treve ? "bonus" : "bonus : l'entraînement s'en charge");
         return '<div class="pilier"><span class="emoji" aria-hidden="true">' + x.emoji + '</span><div class="txt"><b>' + x.nom + '</b> <span class="muted">' + lbl + '</span>' +
           '<div class="jauge ' + p + '"><i style="width:' + Math.max(4, pct) + '%"></i></div></div></div>';
       }).join("") + '</div></div>';
@@ -2172,14 +2195,14 @@
   }
   function vibre(ms) { try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {} }
   function garderEcranAllume() {
-    try { if (navigator.wakeLock && S.run) navigator.wakeLock.request("screen").then(function (w) { wakeLock = w; }).catch(function () {}); } catch (e) {}
+    try { if (navigator.wakeLock && (S.run || S.yo)) navigator.wakeLock.request("screen").then(function (w) { wakeLock = w; }).catch(function () {}); } catch (e) {}
   }
   function lacherEcran() { try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null; }
-  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && S.run && !S.run.fini) { garderEcranAllume(); tick(); } });
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && S.run && !S.run.fini) { garderEcranAllume(); tick(); } if (document.visibilityState === "visible" && S.yo) garderEcranAllume(); });
   // Retour dans l'appli : on recharge tout (nouvelles notifs, séances des coéquipiers), sauf pendant une séance
   document.addEventListener("visibilitychange", function () {
     var a = document.activeElement, tape = a && /INPUT|TEXTAREA|SELECT/.test(a.tagName);
-    if (document.visibilityState === "visible" && S.user && S.team && !S.run && !S.result && !tape && !pendingStep()) reload();
+    if (document.visibilityState === "visible" && S.user && S.team && !S.run && !S.result && !S.chrono && !S.yo && !tape && !pendingStep()) reload();
   });
 
   function startRun(id, court) {
@@ -3023,13 +3046,14 @@
   function calme() {
     return S.ready && S.user && S.team && !S.error && !S.p2missing && !S.run && !S.result && !pendingStep() &&
       !S.draft.defi && !S.draft.duel && !S.draft.reagir && !S.draft.vrac && !S.draft.pending && !S.reagitEnCours && !app.querySelector("button[disabled]") &&
-      /^#\/(vestiaire|defis|classement|presence|presence\/[0-9-]+)?$/.test(location.hash || "#/");
+      !P7.occupe() &&
+      /^#\/(vestiaire|defis|classement|presence|presence\/[0-9-]+|treve|bilan|coach\/bilan|coach\/bilan\/[a-z]+|coach\/objectifs|coach\/treve)?$/.test(location.hash || "#/");
   }
   function rafraichir() {
     dernierTour = Date.now();
-    return Promise.all([loadGroupe(), S.p6missing ? null : loadPalier6(), S.presMissing ? null : loadPresence(), S.p4missing ? null : loadNotifs(), loadNiveaux()]);
+    return Promise.all([loadGroupe(), S.p6missing ? null : loadPalier6(), S.presMissing ? null : loadPresence(), S.p4missing ? null : loadNotifs(), S.p7missing ? null : P7.charger(), loadNiveaux()]);
   }
-  function photo() { return JSON.stringify([S.groupe, S.fil, S.reacts, S.duels, S.bonus, S.levels, S.presence, nonLues()]); }
+  function photo() { return JSON.stringify([S.groupe, S.fil, S.reacts, S.duels, S.bonus, S.levels, S.presence, S.p7, nonLues()]); }
   function tour() {
     if (enCours || document.visibilityState !== "visible" || Date.now() - dernierTour < RAFRAICHIR - 1000 || !calme()) return;
     var avant = photo(), qui = S.user.id;
@@ -3042,7 +3066,7 @@
 
   function render() {
     var hash = location.hash || "#/";
-    var html, accent = "var(--orange)";
+    var html, p7, accent = "var(--orange)";
 
     if (!S.ready) html = screenLoading();
     else if (S.recovery) html = screenNewPassword();
@@ -3067,6 +3091,7 @@
       else if (S.result) { html = screenResult(); accent = "var(--jaune)"; }
       else if (S.draft.vrac) { html = screenVrac(); accent = "var(--bleu)"; }
       else if (S.draft.pending) html = S.draft.pending.fatigue ? screenFatigue() : screenCheckin();
+      else if ((p7 = !S.p2missing && P7.ecran(hash))) { html = p7.html; accent = p7.accent; }
       else if (hash === "#/coach" && S.role === "coach") { html = screenCoach(); accent = "var(--bleu)"; }
       else if (hash === "#/coach/matchs" && S.role === "coach" && !S.p4missing) { html = screenCalendrier(); accent = "var(--jaune)"; }
       else if (hash === "#/coach/presence" && S.role === "coach" && S.presence) { html = screenPresenceCoach(); accent = "var(--bleu)"; }
@@ -3106,6 +3131,7 @@
     document.documentElement.setAttribute("data-accent", accent.replace(/var\(--|\)/g, ""));
     app.innerHTML = html;
     window.scrollTo(0, 0);
+    P7.apres();
     // Écran des XP : la barre se remplit sous les yeux
     var bar = document.getElementById("xp-barre");
     if (bar) setTimeout(function () { bar.style.width = bar.dataset.to + "%"; }, 400);
@@ -3136,6 +3162,22 @@
       if (event === "SIGNED_IN" && session && (!S.user || S.user.id !== session.user.id) && S.ready) { setUser(session.user); }
     }, 0);
   });
+
+  // Palier 7 : on prête nos outils à js/bilans.js, qui rend ses écrans et ses boutons
+  var vide = function () { return ""; }, rien = function () { return null; };
+  P7 = !window.TAC_PALIER7 ? {        // js/bilans.js oublié pendant la mise en ligne : l'appli marche quand même, sans le palier 7
+    charger: rien, ecran: rien, apres: rien, rythme: rien, texteFil: rien, lienFil: rien, occupe: rien, filtrer: function (l) { return l; },
+    bande: vide, carteDemande: vide, carteAccueil: vide, blocCoach: vide, fiche: vide, boutonsMoi: vide, badgesTreve: vide, ACTIONS: {}, FORMS: {}
+  } : window.TAC_PALIER7({
+    S: S, sb: sb, app: app, store: store, AV: AV, SE: SE, BA: BA, esc: esc, ok: ok, busy: busy, toast: toast, errMsg: errMsg,
+    render: render, surPlace: surPlace, reload: reload, logoTac: logoTac, pluriel: pluriel, majuscule: majuscule, jourLong: jourLong,
+    dateKey: dateKey, addDays: addDays, weekStart: weekStart, weekday: weekday, todayKey: todayKey,
+    joueurs: joueurs, lesCoachs: lesCoachs, membre: membre, enVrac: enVrac, actsOf: actsOf, compteObjectif: compteObjectif,
+    matchDayOfWeek: matchDayOfWeek, estAnnule: estAnnule, exigSaison: exigSaison,
+    ligneAccueil: ligneAccueil, ligneCoach: ligneCoach, gris: gris, vibre: vibre, garderEcran: garderEcranAllume, lacherEcran: lacherEcran
+  });
+  Object.keys(P7.ACTIONS).forEach(function (k) { ACTIONS[k] = P7.ACTIONS[k]; });
+  Object.keys(P7.FORMS).forEach(function (k) { FORMS[k] = P7.FORMS[k]; });
 
   // C'est parti !
   readInviteFromUrl();

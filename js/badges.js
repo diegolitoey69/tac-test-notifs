@@ -27,6 +27,9 @@
     { code: "revenant", famille: "orange", nom: "Le revenant", pour: "De retour après 2 semaines", txt: "Il est vivant ! On avait vidé ton casier." }
   ];
 
+  // Hors collection : le badge de fin de trêve (palier 7), donné par js/bilans.js
+  var SPECIAUX = [{ code: "vacances", famille: "jaune", nom: "Sans vacances", pour: "Une séance par semaine en moyenne pendant la trêve", txt: "La plage t’attend toujours." }];
+
   // ---- outils de dessin ----
   const K='#111',O='#FF6B2C',B='#2F5BFF',J='#FFD23F',W='#fff',C='#FBF6EC';
   const s=(w=3.5)=>` stroke="${K}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`;
@@ -42,6 +45,7 @@
 
   // ---- les 16 dessins ----
   const I={
+  vacances:p('M50 27 L80 72 H20 Z',O)+p('M50 44 L61 72 H39 Z',K)+l('M50 27 L46 20 M50 27 L54 20')+l('M16 73 H84',K,4.5)+c(71,31,6,W,3),
   patron:p('M25 66 L21 36 L37 48 L50 27 L63 48 L79 36 L75 66 Z',O)+r(25,64,50,10,3,W)+c(21,34,4,W,3)+c(50,26,4,W,3)+c(79,34,4,W,3),
   abonne:p('M51 18 Q55 30 66 40 Q76 51 72 64 Q67 80 50 80 Q33 80 28 65 Q25 52 35 42 Q37 50 42 50 Q40 32 51 18 Z',O)+p('M50 46 Q64 56 61 67 Q58 75 50 75 Q42 75 39 67 Q37 56 50 46 Z',W,3)+t(50,71.5,17,'5'),
   machine:l('M50 32 V23')+c(50,21,4.5,O,3)+r(21,44,8,16,3,O)+r(71,44,8,16,3,O)+r(28,32,44,40,8,W)+c(41,48,5.5,B,3)+c(59,48,5.5,B,3)+r(38,59,24,7,2,K,0)+l('M44 59.5 V65.5 M50 59.5 V65.5 M56 59.5 V65.5',W,1.8),
@@ -59,7 +63,7 @@
   gamelle:r(26,18,48,32,3,W)+r(41,29,18,14,1,W,3)+l('M33 56 L39 76 M67 56 L61 76 M45 57 L47 77 M55 57 L53 77 M36 66 L62 74 M64 66 L38 74',W,2.6)+l('M30 54 H70',K,9)+l('M30 54 H70',J,3.5)+c(73,38,12,'#F08A24')+l('M61.5 40 Q73 34 84.5 40 M71 26.5 Q76 38 72 49.5',K,2.4),
   revenant:p('M29 77 V46 Q29 22 50 22 Q71 22 71 46 V77 L64 70 L57 77 L50 70 L43 77 L36 70 Z',W)+c(42,45,4,K,0)+c(58,45,4,K,0)+`<ellipse cx="50" cy="56" rx="4.5" ry="5.5" fill="${K}"/>`+l('M71 51 Q80 48 80 38',K,8)+l('M71 51 Q80 48 80 38',W,2.5)};
 
-  function badge(code) { return LISTE.filter(function (x) { return x.code === code; })[0] || null; }
+  function badge(code) { return LISTE.concat(SPECIAUX).filter(function (x) { return x.code === code; })[0] || null; }
 
   // Le dessin complet d'un badge, avec son ombre
   function svg(code, size) {
