@@ -274,8 +274,42 @@ window.TAC_PALIER7 = function (A) {
         }).join("") + '</div></div>' + passer +
         (t.mode === "pave" ? "" : '<button class="lien" data-action="p7Manuel" data-v="">' + (t.mode === "chrono" ? "Revenir au chrono" : t.id === "yoyo" ? "Revenir aux bips" : "Revenir au chrono") + '</button>');
     }
-    return tete + '<div class="screen">' + bandeJoueurs(b, t) + zoneAttente() + corps + '<p class="muted" style="margin:0">' + t.aide + '</p></div>';
+    return tete + '<div class="screen">' + bandeJoueurs(b, t) + zoneAttente() + corps + (schema(t) || '<p class="muted" style="margin:0">' + t.aide + '</p>') + '</div>';
   }
+  // Les schémas des 2 courses : le terrain vu d'en haut, pour poser les plots sans réfléchir.
+  function plot(x, y) { return '<path d="M' + x + ' ' + (y - 11) + ' l9 19 h-18 z" fill="#FF6B2C" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/>'; }
+  function fleche(x1, x2, y, coul, n) {     // une course, de x1 à x2, avec son numéro au départ
+    var s = x2 > x1 ? 1 : -1;
+    return '<path d="M' + x1 + ' ' + y + ' H' + (x2 - s * 12) + '" stroke="' + coul + '" stroke-width="5"/><path d="M' + x2 + ' ' + y + ' l' + (-s * 15) + ' -9 v18 z" fill="' + coul + '"/>' +
+      '<circle cx="' + (x1 + s * 13) + '" cy="' + y + '" r="11" fill="' + coul + '"/><text x="' + (x1 + s * 13) + '" y="' + (y + 5) + '" fill="#fff">' + n + '</text>';
+  }
+  function cote(x1, x2, txt) {              // une distance à mesurer
+    return '<path d="M' + x1 + ' 24 V34 M' + x1 + ' 29 H' + x2 + ' M' + x2 + ' 24 V34" stroke="#111" stroke-width="2.5"/><text x="' + (x1 + x2) / 2 + '" y="18">' + txt + '</text>';
+  }
+  var SCHEMAS = {
+    navette: { h: 172, alt: "Trois plots en ligne, espacés de 5 mètres. Départ au plot du milieu, 5 mètres à droite, 10 mètres à gauche, puis 5 mètres pour revenir au milieu.",
+      dessin: function () {
+        return cote(30, 158, "5 m") + cote(162, 290, "5 m") + '<text x="98" y="93">Départ</text>' +
+          '<path d="M30 70 V160 M160 70 V160 M290 70 V160" stroke="#111" stroke-width="2" stroke-dasharray="3 5"/>' + plot(30, 54) + plot(160, 54) + plot(290, 54) +
+          fleche(162, 288, 88, "#2F5BFF", 1) + fleche(288, 32, 118, "#111", 2) + fleche(32, 158, 148, "#2F5BFF", 3);
+      },
+      etapes: ["<b>3 plots en ligne</b>, tous les 5 m. Départ et arrivée au plot du milieu.", "Le joueur touche la ligne avec la main à chaque bout.", "Lance le chrono quand il bouge. Arrête-le quand il repasse au milieu."] },
+    yoyo: { h: 176, alt: "Deux lignes de plots à 20 mètres l'une de l'autre, et une zone de récupération de 5 mètres derrière le départ. Aller, retour, puis 10 secondes de marche.",
+      dessin: function () {
+        return cote(12, 68, "5 m") + cote(72, 300, "20 m") +
+          '<rect x="12" y="46" width="58" height="118" fill="#FFD23F"/><path d="M12 46 V164" stroke="#111" stroke-width="2" stroke-dasharray="3 5"/><path d="M70 46 V164 M300 46 V164" stroke="#111" stroke-width="3"/>' +
+          plot(70, 54) + plot(70, 160) + plot(300, 54) + plot(300, 160) +
+          '<text x="185" y="72">Aller</text>' + fleche(74, 296, 90, "#2F5BFF", 1) + fleche(296, 74, 122, "#111", 2) + '<text x="185" y="148">Retour</text>' +
+          '<path d="M60 92 H36 a14 14 0 0 0 0 28 H48" fill="none" stroke="#111" stroke-width="3" stroke-dasharray="5 4"/><path d="M60 120 l-13 -7 v14 z" fill="#111"/><text x="36" y="111">3</text>' +
+          '<text x="37" y="147">10 s</text>';
+      },
+      etapes: ["<b>2 lignes de plots à 20 m</b>, dans la longueur du terrain. Garde 5 m derrière le départ.", "Départ au bip, tous côte à côte. On touche la ligne d'en face au bip suivant, et on revient pour le bip d'après.", "10 secondes en marchant dans la zone jaune, puis ça repart. Au 2e bip raté, on s'arrête."] }
+  };
+  function schema(t) {
+    var x = SCHEMAS[t.id];
+    return x ? '<div class="card schema"><h3>Comment on installe</h3><svg viewBox="0 0 320 ' + x.h + '" role="img" aria-label="' + x.alt + '">' + x.dessin() + '</svg><ul>' + x.etapes.map(function (e) { return '<li>' + e + '</li>'; }).join("") + '</ul></div>' : "";
+  }
+
   function finTest(t) {
     var k = TESTS.indexOf(t), apres = TESTS[k + 1];
     return '<div class="card vert-clair"><h2 style="margin:0 0 4px">' + t.nom + ' : fini</h2><p style="margin:0">Tout le monde est passé. Touche une tête pour corriger.</p></div>' +
@@ -343,7 +377,7 @@ window.TAC_PALIER7 = function (A) {
     } else {
       h = (yo ? '<div class="card jaune"><h3>Avant de courir, chacun lit</h3><ol class="sante">' + SANTE.map(function (q) { return '<li>' + q + '</li>'; }).join("") + '</ol>' +
           '<p style="margin:10px 0 0"><b>Un seul « oui » ou un doute ? Pas de Yo-Yo avant d\'avoir vu un médecin.</b> Il fait les autres tests si rien ne le gêne. L\'appli n\'enregistre aucune réponse.</p></div>' : "") +
-        '<p style="margin:0">' + t.aide + (yo ? " Au 2e bip raté, on s'arrête." : "") + '</p>' +
+        (yo ? schema(t) : '<p style="margin:0">' + t.aide + '</p>') +
         '<h3 style="margin:0">' + (yo ? "Touche ceux qui ne courent pas" : "Lance quand la première moitié est en place") + '</h3>';
     }
     h += grille(b, t, part, abs);
