@@ -709,3 +709,10 @@ button.salut { cursor: pointer; }
 .couleurs button { width: clamp(32px, 9.6vw, 40px); height: clamp(32px, 9.6vw, 40px); border-radius: 50%; border: var(--bord); cursor: pointer; padding: 0; }
 .couleurs .orange { background: var(--orange); } .couleurs .bleu { background: var(--bleu); } .couleurs .jaune { background: var(--jaune); }
 .couleurs .on { box-shadow: 0 0 0 3px var(--blanc), 0 0 0 6px var(--noir); }
+
+/* ---------- Version 6.5 : sous « C'est parti », le détail, puis deux petits boutons ---------- */
+.voir-detail { align-self: center; margin: -6px 0 -4px; }
+.petits-choix { display: flex; gap: 12px; }
+.petits-choix button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 6px 8px; background: var(--blanc); border: 2px solid var(--noir); border-radius: 999px; box-shadow: 2px 2px 0 var(--noir); font-weight: 800; font-size: clamp(13px, 3.9vw, 15px); line-height: 1.15; cursor: pointer; }
+.petits-choix button:active { transform: translate(2px, 2px); box-shadow: none; }
+.pc-dessin { flex: none; font-size: 22px; line-height: 0; }
