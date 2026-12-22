@@ -2,6 +2,7 @@
    TAC (Tous au Charbon) : le cerveau de l'appli, PALIER 1 (le socle)
    Version 1.1 : nouveau logo + têtes personnalisables
    Version 1.2 : têtes drôles, surnom + prénom, coach adjoint (code coach)
+   VERSION 6.2 : accueil et séance plus clairs, mobilité active, XP des autres sports
    PALIER 6    : badges de la semaine (js/badges.js), écran XP, duels,
                  profil d'un coéquipier, classement qui bouge tout seul
    PALIER 5    : vie de groupe : fil du vestiaire, réactions, classement de la
@@ -776,14 +777,83 @@
     return '<span class="tag ' + (lv.color === "jaune" ? "" : lv.color) + '">' + lv.label + '</span>';
   }
 
-  // Onglet 1 : Vestiaire (accueil) : bonjour, défi en cours, classement, fil
+  // Onglet 1 : Vestiaire (accueil), version 6.2. Du plus important au moins important :
+  //   la séance du jour, le prochain rendez-vous, l'équipe (une ligne par sujet), le fil.
+  // Règle : UN seul bloc de couleur et UN seul gros bouton. Ce qui est fait se replie en une ligne.
   function tabVestiaire() {
     var others = S.members.length - 1;
-    return duelARepondre() + '<div class="card accent tilt-l"><h2>Salut ' + esc(S.profile.pseudo) + ' !</h2><p style="margin:0"><b>' + esc(phraseDuJour()) + '</b></p>' +
-      (S.p2missing ? "" : '<button class="btn petit secondaire" style="margin-top:12px" data-action="goto" data-to="#/seance">' + (isVrac() ? "Mode en vrac · voir" : "Ma séance du jour") + '</button>') + bandeauXp() + '</div>' +
-      cartePresence() +
+    return enteteAccueil() + (S.p2missing ? p2MissingCard() : blocSeance()) + duelARepondre() + cartePresence() +
       (S.role === "coach" && others < 3 ? '<button class="btn petit jaune" data-action="goto" data-to="#/coach">Inviter mes joueurs</button>' : "") +
-      (S.p2missing || S.p5missing ? carteEquipe() : carteDefi(true) + duelsCourt() + carteClassement() + leFil());
+      (S.p2missing || S.p5missing ? carteEquipe() : blocEquipe() + leFil());
+  }
+
+  // « Salut », ma tête et mon niveau. Un toucher ouvre l'écran XP.
+  function enteteAccueil() {
+    var moi = membre(S.user.id), li = levelInfo(myXp()), cliquable = !S.p2missing && !S.p6missing;
+    var dedans = tete(moi, 52) + '<span class="sa-txt"><b>Salut ' + esc(S.profile.pseudo) + '\u00a0!</b>' +
+      (S.p2missing ? "" : '<span>Niveau ' + (li.level + 1) + ' dans ' + (li.need - li.into) + ' XP</span>') + '</span>' +
+      (S.p2missing ? "" : '<span class="sa-niv"><span class="niveau-rond petit">' + li.level + '</span>Niveau</span>');
+    return cliquable ? '<button class="salut" data-action="goto" data-to="#/xp">' + dedans + '</button>' : '<div class="salut">' + dedans + '</div>';
+  }
+
+  // La séance du jour est-elle faite ? Une mobilité ne remplace pas un renfo ou un cardio prévu.
+  function seanceDuJourFaite() {
+    var t = todayKey(), l = S.acts.filter(function (a) { return dateKey(new Date(a.done_at)) === t; });
+    if (!l.length) return null;
+    var ok = l.some(function (a) { return a.pillar !== "mobilite"; }) || suggestion().pilier === "mobilite";
+    return ok ? { n: l.length, xp: l.reduce(function (a, x) { return a + x.xp; }, 0) } : null;
+  }
+
+  function blocSeance() {
+    if (isVrac()) {
+      return '<div class="jour pause"><p class="jour-q">Mode en vrac</p><h2>On met tout en pause.</h2><p class="jour-inf">Aucun point perdu.</p>' +
+        '<button class="btn" data-action="vracOff">Je suis de retour</button></div>';
+    }
+    var fait = seanceDuJourFaite();
+    if (fait) {
+      return '<button class="card ligne-seule" data-action="goto" data-to="#/seance"><span class="e" aria-hidden="true">✅</span>' +
+        '<span class="lg-txt"><b>' + (fait.n > 1 ? fait.n + " séances faites" : "Séance du jour faite") + (fait.xp ? ' · +' + fait.xp + ' XP' : "") + '</b>' +
+        '<span class="muted">' + (xpMobilite() ? "Encore envie ? Mobilité : +" + xpMobilite() + " XP" : esc(phraseDuJour())) + '</span></span>' +
+        '<span class="fleche" aria-hidden="true">›</span></button>';
+    }
+    var s = suggestion(), jour = JOURNEES[dayType()], xp = xpPrevu(s.pilier), x = SE.PILIERS[s.pilier];
+    return '<div class="jour"><p class="jour-q">' + (jour ? esc(jour.titre) : "Ta séance du jour") + '</p><h2>' + esc(s.nom) + '</h2>' +
+      '<p class="jour-inf">' + x.emoji + ' ' + x.nom + ' · ' + SE.minutes(s, myLevel()) + ' min' + (xp ? ' · +' + xp + ' XP' : "") + (s.dehors ? ' · dehors' : "") + '</p>' +
+      '<button class="btn" data-action="startSession" data-id="' + s.id + '">C\'est parti</button>' +
+      '<button class="lien" data-action="goto" data-to="#/seance">Autre chose aujourd\'hui ?</button></div>';
+  }
+
+  // L'équipe : défi, classement et duel, une ligne chacun
+  function ligneAccueil(emoji, titre, dessous, vers) {
+    return '<button class="lg" data-action="goto" data-to="' + vers + '"><span class="e" aria-hidden="true">' + emoji + '</span><span class="lg-txt"><b>' + titre + '</b>' + dessous + '</span><span class="fleche" aria-hidden="true">›</span></button>';
+  }
+  function blocEquipe() {
+    var h = "", d = S.groupe && S.groupe.defi;
+    if (d) {
+      var n = totalDefi(d), pct = d.done_at ? 100 : Math.min(100, Math.round(100 * n / d.target));
+      h += ligneAccueil(d.done_at ? "🏆" : modeleDefi(d.key).emoji, d.done_at ? "Défi réussi : " + esc(d.title) : "Défi : " + n + " / " + d.target + " " + esc(d.unite),
+        '<span class="jauge xp" style="display:block">' + (pct ? '<i style="width:' + Math.max(4, pct) + '%"></i>' : "") + '</span>', "#/defis");
+    }
+    var l = classes(), i = l.map(function (x) { return x.user_id; }).indexOf(S.user.id), moi = l[i], t, sous;
+    if (!moi || !moi.xp) {
+      t = "Classement de la semaine";
+      sous = l[0] && l[0].xp ? esc(pseudoDe(l[0].user_id)) + " mène avec " + l[0].xp + " XP" : "Personne encore. La 1re place est à prendre";
+    } else {
+      t = "Tu es " + (moi.rang === 1 ? "1er" : moi.rang + "e") + " cette semaine";
+      sous = i > 0 ? (l[i - 1].xp - moi.xp + 1) + " XP pour passer devant " + esc(pseudoDe(l[i - 1].user_id)) : "Personne devant toi. Profite";
+    }
+    h += ligneAccueil("📊", t, '<span class="muted">' + sous + '</span>', "#/classement");
+    var actifs = S.p6missing || !S.duels ? [] : duelsActifs();
+    if (actifs.length) {
+      var mien = actifs.filter(function (x) { return x.a === S.user.id || x.b === S.user.id; })[0], du = mien || actifs[0];
+      var a = du.xp_a, b = du.xp_b;
+      if (mien && du.b === S.user.id) { a = du.xp_b; b = du.xp_a; }
+      h += ligneAccueil("🥊", mien ? "Duel : " + (a > b ? "tu mènes " : a < b ? "tu es mené " : "égalité, ") + a + " à " + b
+          : actifs.length > 1 ? actifs.length + " duels en cours" : "Un duel en cours",
+        '<span class="muted">' + (mien ? "contre " + esc(pseudoDe(du.a === S.user.id ? du.b : du.a)) + ", jusqu'à dimanche"
+          : esc(pseudoDe(du.a)) + " " + a + " – " + b + " " + esc(pseudoDe(du.b))) + '</span>', "#/defis");
+    }
+    return '<h2 class="sect">L\'équipe</h2><div class="card lignes">' + h + '</div>';
   }
 
   // La liste de l'équipe (tant que le palier 5 n'est pas installé dans la base)
@@ -830,17 +900,6 @@
     return l;
   }
 
-  // Sur l'accueil : les 3 premiers, et moi si je suis plus loin
-  function carteClassement() {
-    var l = classes(), moi = l.filter(function (x) { return x.user_id === S.user.id; })[0];
-    var top = l.filter(function (x) { return x.xp > 0; }).slice(0, 3);
-    if (top.length && moi && top.indexOf(moi) < 0) top.push(moi);
-    return '<div class="card"><h3>Classement de la semaine</h3>' +
-      (top.length ? '<ol class="classement">' + top.map(function (x) { return ligneClassement(x); }).join("") + '</ol>'
-        : '<p style="margin:0"><b>Personne encore.</b> La première place est à prendre.</p>') +
-      '<button class="lien voir" data-action="goto" data-to="#/classement">Voir toute l\'équipe (' + S.members.length + ')</button></div>';
-  }
-
   function screenClassement() {
     var roi = membre(S.groupe.tac_semaine);
     return '<button class="lien retour" data-action="goto" data-to="#/vestiaire">← Retour</button><h1>Classement TAC</h1>' +
@@ -852,13 +911,6 @@
 
   /* ---------- Palier 6 : l'écran XP, les badges et les profils ---------- */
   function barreNiveau(li) { return '<div class="jauge xp"><i style="width:' + Math.max(3, Math.round(100 * li.into / li.need)) + '%"></i></div>'; }
-
-  // Sur l'accueil, dans la carte « Salut » : combien il manque pour le niveau suivant
-  function bandeauXp() {
-    if (S.p2missing || S.p6missing) return "";
-    var li = levelInfo(myXp());
-    return '<button class="bandeau-xp" data-action="goto" data-to="#/xp"><span class="niveau-rond petit">' + li.level + '</span><span class="bx-txt"><b>Plus que ' + (li.need - li.into) + ' XP pour le niveau ' + (li.level + 1) + '</b>' + barreNiveau(li) + '</span><span class="fleche" aria-hidden="true">›</span></button>';
-  }
 
   // Une petite phrase qui change, selon le classement
   function phraseXp() {
@@ -961,14 +1013,6 @@
   function duelsActifs() { return S.duels.duels.filter(function (d) { return d.status === "en_cours" && membre(d.a) && membre(d.b); }); }
 
   // Sur l'accueil : une ligne pour suivre les duels en cours
-  function duelsCourt() {
-    if (S.p6missing) return "";
-    var l = duelsActifs(); if (!l.length) return "";
-    var d = l[0];
-    return '<button class="card duels-court" data-action="goto" data-to="#/defis"><span class="fil-emoji" aria-hidden="true">🥊</span><span><b>' + (l.length > 1 ? l.length + " duels en cours" : "Un duel en cours") + '</b><span class="muted">' +
-      esc(pseudoDe(d.a)) + ' ' + d.xp_a + ' – ' + d.xp_b + ' ' + esc(pseudoDe(d.b)) + (l.length > 1 ? "…" : "") + '</span></span><span class="fleche" aria-hidden="true">›</span></button>';
-  }
-
   function carteDuel(d) {
     var ma = membre(d.a), mb = membre(d.b), fini = d.status === "fini", moi = d.a === S.user.id || d.b === S.user.id;
     if (!ma || !mb) return "";
@@ -1010,7 +1054,7 @@
      Le compte ne montre que les joueurs : les coachs répondent, mais sur une ligne à part. */
   var REPONSES = [
     { code: "oui",    emoji: "✅", bouton: "Je viens",             groupe: "Présents" },
-    { code: "blesse", emoji: "🩹", bouton: "Je viens mais blessé", groupe: "Blessés qui viennent" },
+    { code: "blesse", emoji: "🩹", bouton: "Blessé, mais là", groupe: "Blessés qui viennent" },
     { code: "non",    emoji: "❌", bouton: "Je ne viens pas",      groupe: "Absents" }
   ];
   function jourDe(day) { return new Date(day + "T12:00:00"); }
@@ -1046,15 +1090,21 @@
   function lignePresence(r) {
     return '<button class="pres-compte" data-action="goto" data-to="#/presence/' + r.day + '"><b>' + compteTxt(r) + '</b><span class="fleche" aria-hidden="true">›</span></button>';
   }
-  // Sur l'accueil : le prochain rendez-vous seulement
+  // Sur l'accueil : le prochain rendez-vous seulement. Une fois répondu, il tient en une ligne.
   function cartePresence() {
     if (S.presMissing || !S.presence) return "";
     var r = prochainRdv(); if (!r) return "";
-    var fin = dateKey(addDays(jourDe(r.day), 6));
+    var ma = r.gens[S.user.id], fin = dateKey(addDays(jourDe(r.day), 6));
     var reste = S.presence.rdvs.filter(function (x) { return x.day > r.day && x.day <= fin && rdvOuvert(x) && !x.gens[S.user.id]; }).length;
-    return '<div class="card presence"><span class="tag">Prochain rendez-vous</span><h3>' + rdvNom(r) + '</h3><p class="pres-quand">' + esc(rdvQuand(r)) + '</p>' +
-      (rdvOuvert(r) ? boutonsPresence(r) : '<p style="margin:0"><b>C\'est parti !</b> Les réponses sont fermées.</p>') + lignePresence(r) +
-      '<button class="lien voir" data-action="goto" data-to="#/presence">' + (reste ? "Répondre aussi pour la suite (" + reste + ")" : "Voir les prochains") + '</button></div>';
+    var suite = reste ? '<button class="lg" data-action="goto" data-to="#/presence"><span class="e" aria-hidden="true">📅</span><span class="lg-txt"><b>' +
+      (reste > 1 ? reste + " autres dates à confirmer" : "1 autre date à confirmer") + '</b></span><span class="fleche" aria-hidden="true">›</span></button>' : "";
+    if (rdvOuvert(r) && (!ma || S.draft.proposeVrac === r.day)) {
+      return '<div class="card presence rdv-accueil"><div class="rdv-l1"><b>' + rdvNom(r) + '</b><span>' + esc(rdvQuand(r)) + '</span></div>' + boutonsPresence(r) + lignePresence(r) + '</div>';
+    }
+    var rep = REPONSES.filter(function (x) { return x.code === ma; })[0];
+    return '<div class="card lignes">' + ligneAccueil(rep ? rep.emoji : "⏳",
+      !rdvOuvert(r) ? rdvNom(r) + " en cours" : ma === "non" ? "Tu ne viens pas" : ma === "blesse" ? "Tu viens, blessé" : "Tu viens",
+      '<span class="muted">' + rdvNom(r) + " · " + esc(rdvQuand(r)) + '</span><span class="muted">' + compteTxt(r) + '</span>', rdvOuvert(r) ? "#/presence" : "#/presence/" + r.day) + suite + '</div>';
   }
   // Les prochains rendez-vous : répondre à tout d'un coup
   function screenPresence() {
@@ -1229,7 +1279,7 @@
   }
   function modeleDefi(key) { return GR.DEFIS.filter(function (x) { return x.key === key; })[0] || { emoji: "🏀", txt: "" }; }
   function totalDefi(d) { return Math.floor(d.parts.reduce(function (a, x) { return a + Number(x.n); }, 0)); }
-  function carteDefi(court) {
+  function carteDefi() {
     var d = S.groupe && S.groupe.defi;
     if (!d) return "";
     var n = totalDefi(d), pct = d.done_at ? 100 : Math.min(100, Math.round(100 * n / d.target)), mod = modeleDefi(d.key);
@@ -1238,7 +1288,6 @@
       '<h2 style="margin:8px 0 4px">' + mod.emoji + ' ' + esc(d.title) + '</h2>' +
       '<div class="jauge xp grosse" role="img" aria-label="' + n + ' sur ' + d.target + '">' + (pct ? '<i style="width:' + Math.max(4, pct) + '%"></i>' : "") + '</div>' +
       '<p style="margin:6px 0 0"><b>' + n + ' / ' + d.target + '</b> ' + esc(d.unite) + ' · ' + (d.done_at ? "Bien joué l'équipe" : resteJours(d.ends_on)) + '</p>';
-    if (court) return '<button class="card bleu-clair defi-court" data-action="goto" data-to="#/defis">' + tete + '</button>';
     return '<div class="card bleu-clair">' + tete + (mod.txt ? '<p style="margin:8px 0 0">' + esc(mod.txt) + '</p>' : "") +
       '<p class="muted" style="margin:4px 0 0">Jusqu\'au ' + jourLong(d.ends_on) + ' compris.' + (d.metric === "joueurs" ? "" : " Maximum par jour et par joueur : " + (d.metric === "minutes" ? "120 minutes" : d.metric === "km" ? "30 km" : "2 séances") + ".") +
       (d.metric === "km" ? " Note ta course dans « J'ai fait autre chose », avec la distance." : "") + '</p></div>' +
@@ -1276,7 +1325,7 @@
     if (S.draft.defi && coach) return screenLancerDefi();
     if (S.draft.duel && peutLancer()) return screenChoisirDuel();
     return '<h1>Défis</h1>' + duelARepondre() +
-      (d ? carteDefi(false) + (coach && !d.done_at ? '<a class="btn whatsapp petit" href="https://wa.me/?text=' + encodeURIComponent(whatsappDefi(d)) + '" target="_blank" rel="noopener">Prévenir sur WhatsApp</a>' +
+      (d ? carteDefi() + (coach && !d.done_at ? '<a class="btn whatsapp petit" href="https://wa.me/?text=' + encodeURIComponent(whatsappDefi(d)) + '" target="_blank" rel="noopener">Prévenir sur WhatsApp</a>' +
             '<button class="lien" data-action="annulerDefi">Annuler ce défi</button>' : "")
         : coach ? "" : '<div class="card accent tilt-r"><h3>Pas de défi en ce moment.</h3><p style="margin:0"><b>Le coach mijote un truc. Prépare tes excuses.</b></p></div>') +
       (S.p6missing ? bientot : blocDuels()) +
@@ -1686,6 +1735,16 @@
      XP_RULES ci-dessous sert seulement à l'afficher.
      ========================================================= */
   var XP_RULES = { complete: 50, courte: 30 };
+  // Sport fait hors de l'appli : les XP suivent la durée (même barème que tac_xp_libre, palier6-2.sql)
+  var XP_LIBRE = [[75, 70], [45, 60], [20, 50], [0, 30]];   // [à partir de X minutes, XP]
+  function xpLibre(min) { return XP_LIBRE.filter(function (x) { return min >= x[0]; })[0][1]; }
+  // Ce que rapporterait une séance maintenant, plafonds compris (0 = plafond atteint)
+  function xpPrevu(pilier, minutes) {
+    if (pilier === "mobilite") return xpMobilite();
+    var t = todayKey(), w = weekActs().filter(function (a) { return a.xp > 0 && a.pillar !== "mobilite"; });
+    if (w.length >= exig().parSemaine || w.filter(function (a) { return dateKey(new Date(a.done_at)) === t; }).length >= exig().parJour) return 0;
+    return minutes === undefined ? XP_RULES.complete : xpLibre(minutes);
+  }
 
   // L'exigence de l'équipe, choisie par le coach. Les plafonds sont recalculés par la base.
   //   objectif : séances conseillées par semaine (hors entraînements et match)
@@ -1711,7 +1770,7 @@
   var RESSENTIS = [[1, "😎", "Facile"], [2, "🙂", "Correct"], [3, "😤", "Ça pique"], [4, "🥵", "Dur"], [5, "💀", "J'ai cru mourir"]];
   var FORMES = [[1, "😎", "Frais comme un gardon"], [2, "🙂", "En forme"], [3, "😐", "Ça va"], [4, "🥱", "Fatigué"], [5, "🫠", "Cramé"]];
 
-  var PHRASES_MOBILITE = ["Prendre soin de son corps, ça paie.", "Tes articulations te disent merci.", "Le corps entretenu, c'est des saisons sans blessure.", "Mobilité faite. Les vieux du club sont jaloux."];
+  var PHRASES_MOBILITE = ["Prendre soin de son corps, ça paie.", "Tes articulations te disent merci.", "Un corps qui bouge bien, ça se voit sur le terrain.", "Mobilité faite. Les vieux du club sont jaloux."];
   var FIN_PHRASES = [
     "Le canapé a perdu.",
     "Propre. Le coach valide.",
@@ -1721,10 +1780,12 @@
     "Machine à transpirer en approche."
   ];
 
-  // Sports de la saisie libre : [nom, pilier proposé par défaut]
+  // Saisie libre : [nom enregistré, pilier, emoji]. « Course à pied » sert aussi au défi en km : ne pas le renommer.
   var LIBRES = [
-    ["Course à pied", "cardio"], ["Vélo", "cardio"], ["Natation", "cardio"], ["Foot / autre sport", "cardio"],
-    ["Muscu / renfo", "renfo"], ["Étirements / yoga", "mobilite"], ["Autre", null]
+    ["Course à pied", "cardio", "🏃"], ["Muscu", "renfo", "🏋️"], ["Foot", "cardio", "⚽"],
+    ["Basket", "cardio", "🏀"], ["Vélo", "cardio", "🚴"], ["Natation", "cardio", "🏊"],
+    ["Tennis / padel", "cardio", "🎾"], ["Combat", "cardio", "🥊"], ["Rando / marche", "cardio", "🥾"],
+    ["Yoga / mobilité", "mobilite", "🧘"], ["Autre", null, "✨"]
   ];
 
   function pad(n) { return (n < 10 ? "0" : "") + n; }
@@ -1944,30 +2005,36 @@
           '<button class="btn secondaire petit" data-action="startSession" data-id="' + s.id + '" data-court="1">Version courte · ' + SE.minutes(s, lv, true) + ' min</button>') +
       '<div class="exos">' + exos.map(function (k) {
         var ex = SE.EXERCICES[k];
-        return '<div class="card exo">' + SE.figure(k, 96) + '<div><b>' + esc(ex.nom) + '</b><ul>' + ex.consignes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join("") + '</ul>' + '</div></div>';
+        return '<div class="card exo">' + SE.figure(k, 96) + '<div><b>' + esc(ex.nom) + '</b>' + (ex.fois ? ' <span class="tag">' + esc(ex.fois) + '</span>' : "") + '<ul>' + ex.consignes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join("") + '</ul><p class="piege"><b>!</b> ' + esc(ex.piege) + '</p></div></div>';
       }).join("") + '</div>';
   }
 
-  // Saisie libre : « J'ai fait autre chose »
+  // Saisie libre : « J'ai fait autre chose ». Trois questions, et les XP s'affichent en direct.
   function screenLibre() {
-    var d = S.draft;
-    var sport = d.sport, pil = d.pilier, isCourse = sport === "Course à pied" || sport === "Vélo";
-    function chips(name, list, cur) {
-      return '<div class="chips">' + list.map(function (x) {
-        return '<button type="button" class="chip ' + (String(cur) === String(x[0]) ? "on" : "") + '" data-action="libreSet" data-k="' + name + '" data-v="' + esc(x[0]) + '">' + esc(x[1]) + '</button>';
-      }).join("") + '</div>';
+    var d = S.draft, sport = d.sport, min = d.duree || 30;
+    var km = sport === "Course à pied" || sport === "Vélo";
+    function bouton(k, v, on, txt, cls) {
+      return '<button type="button" class="' + cls + (on ? " on" : "") + '" aria-pressed="' + !!on + '" data-action="libreSet" data-k="' + k + '" data-v="' + esc(v) + '">' + txt + '</button>';
     }
+    var xp = d.pilier ? xpPrevu(d.pilier, min) : null;
     return '<button class="lien" style="align-self:flex-start;padding-left:0" data-action="goto" data-to="#/seance">← Retour</button>' +
       '<h1>J\'ai fait autre chose</h1>' +
-      '<form class="choix" data-form="libre" novalidate>' +
-      '<p class="reglage">Quoi ?</p>' + chips("sport", LIBRES.map(function (x) { return [x[0], x[0]]; }), sport) +
-      (sport ? '<p class="reglage">Ça travaille surtout…</p>' + chips("pilier", ["cardio", "renfo", "mobilite"].map(function (p) { return [p, SE.PILIERS[p].emoji + " " + SE.PILIERS[p].nom]; }), pil) : "") +
-      '<p class="reglage">Combien de temps ?</p>' + chips("duree", [[10, "10 min"], [20, "20 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "1 h 30"]], d.duree) +
-      '<label class="champ" style="font-weight:700">Ou tape les minutes<input class="input" name="minutes" type="text" inputmode="numeric" maxlength="3" autocomplete="off" value="' + esc(d.dureeTapee || "") + '" placeholder="Ex : 25"></label>' +
-      (isCourse ? '<label class="champ" style="font-weight:700">Distance en km <span class="muted">(facultatif)</span><input class="input" name="distance" type="text" inputmode="decimal" maxlength="5" autocomplete="off" value="' + esc(d.distTapee || "") + '" placeholder="Ex : 5,2"></label>' : "") +
-      '<p class="reglage">C\'était comment ?</p>' + chips("ressenti", RESSENTIS.map(function (r) { return [r[0], r[1] + " " + r[2]]; }), d.ressenti) +
-      '<p class="muted" style="margin:0">20 min ou plus : +' + XP_RULES.complete + ' XP. Moins : +' + XP_RULES.courte + ' XP.</p>' +
-      '<button class="btn" type="submit">Valider</button></form>';
+      '<form class="libre" data-form="libre" novalidate>' +
+      '<h3>Quoi ?</h3><div class="sports">' + LIBRES.map(function (x) {
+        return bouton("sport", x[0], sport === x[0], '<span aria-hidden="true">' + x[2] + '</span>' + esc(x[0]), "sport");
+      }).join("") + '</div>' +
+      (sport === "Autre" ? '<h3>Ça travaille surtout…</h3><div class="chips">' + ["cardio", "renfo", "mobilite"].map(function (p) {
+        return bouton("pilier", p, d.pilier === p, SE.PILIERS[p].emoji + " " + SE.PILIERS[p].nom, "chip");
+      }).join("") + '</div>' : "") +
+      '<h3>Combien de temps ?</h3><div class="duree">' + bouton("duree", Math.max(5, min - 5), false, '<span aria-label="5 minutes de moins">−</span>', "rond") +
+      '<b>' + (min >= 60 ? Math.floor(min / 60) + " h" + (min % 60 ? " " + pad(min % 60) : "") : min + " min") + '</b>' +
+      bouton("duree", Math.min(300, min + 5), false, '<span aria-label="5 minutes de plus">+</span>', "rond") + '</div>' +
+      '<div class="chips">' + [[20, "20 min"], [30, "30 min"], [45, "45 min"], [60, "1 h"], [90, "1 h 30"]].map(function (x) { return bouton("duree", x[0], min === x[0], x[1], "chip"); }).join("") + '</div>' +
+      (km ? '<label class="champ">Distance en km (facultatif)<input class="input" name="distance" type="text" inputmode="decimal" maxlength="5" autocomplete="off" value="' + esc(d.distTapee || "") + '" placeholder="Ex : 5,2"></label>' : "") +
+      '<h3>C\'était comment ?</h3><div class="chips">' + RESSENTIS.map(function (r) { return bouton("ressenti", r[0], d.ressenti === r[0], r[1] + " " + r[2], "chip"); }).join("") + '</div>' +
+      '<button class="btn" type="submit">Valider' + (xp ? ' · +' + xp + ' XP' : "") + '</button>' +
+      '<p class="muted center" style="margin:0">' + (xp === 0 ? "Elle sera notée, mais tu as déjà eu tous tes XP " + (d.pilier === "mobilite" ? "de mobilité du jour." : "de séance pour l'instant.")
+        : d.pilier === "mobilite" ? "La mobilité : 20 XP la 1re fois du jour, 10 la 2e." : "Moins de 20 min : 30 XP. Dès 20 min : 50. Dès 45 min : 60. Dès 1 h 15 : 70.") + '</p></form>';
   }
 
   // Forme du jour : demandée une fois par jour, juste avant la première séance
@@ -2094,14 +2161,26 @@
     var left = Math.ceil(remaining() / 1000);
     if (left <= 3 && left >= 1 && r.lastBip !== left) { r.lastBip = left; bip(660, 120); }
     var el = document.getElementById("chrono");
-    if (el) el.textContent = fmt(left);
-    var ring = document.getElementById("anneau");
-    if (ring) ring.style.strokeDashoffset = String(ringOffset());
+    if (el) { var txt = fmt(left); el.textContent = txt; el.classList.toggle("long", txt.length > 2); }
+    var barre = document.getElementById("barre");
+    if (barre) barre.style.width = resteEnPct() + "%";
+    // Pendant l'effort, le rappel change toutes les 4 secondes
+    var mot = document.getElementById("mot"), i = numeroMot();
+    if (mot && mot.dataset.i !== String(i)) {
+      mot.dataset.i = i;
+      mot.textContent = SE.EXERCICES[r.steps[r.i].ex].mots[i];
+      document.querySelectorAll(".points i").forEach(function (p, k) { p.className = k === i ? "on" : ""; });
+    }
   }
 
   function fmt(sec) { sec = Math.max(0, sec); return sec >= 60 ? Math.floor(sec / 60) + ":" + pad(sec % 60) : String(sec); }
-  var RING = 2 * Math.PI * 54;
-  function ringOffset() { var st = S.run.steps[S.run.i]; return (RING * (1 - Math.max(0, remaining()) / (st.sec * 1000))).toFixed(1); }
+  // Ce qu'il reste de l'étape en cours, de 100 à 0 (la barre se vide)
+  function resteEnPct() { return Math.max(0, Math.min(100, remaining() / (S.run.steps[S.run.i].sec * 10))).toFixed(1); }
+  // Quel rappel afficher (un seul à la fois)
+  function numeroMot() {
+    var st = S.run.steps[S.run.i], ex = SE.EXERCICES[st.ex];
+    return ex ? Math.floor(Math.max(0, st.sec * 1000 - remaining()) / 4000) % ex.mots.length : 0;
+  }
 
   function activeSec() { var r = S.run, end = r.endedAt || r.pausedAt || Date.now(); return Math.round((end - r.startedAt - r.paused) / 1000); }
 
@@ -2131,55 +2210,57 @@
     var r = S.run, st = r.steps[r.i];
     if (r.fini) {
       return '<div class="screen run fin">' +
-        '<div class="hero center" style="align-items:center"><div class="confetti" aria-hidden="true">🏀</div><h1>Séance terminée !</h1>' +
+        '<div class="hero center" style="align-items:center"><div class="confetti" aria-hidden="true">🏀</div><h1>Séance terminée\u00a0!</h1>' +
         '<p class="muted">' + esc(r.seance.nom) + ' · ' + Math.max(1, Math.round(activeSec() / 60)) + ' min' + (r.kind === "courte" ? " · version courte" : "") + '</p></div>' +
         '<h2 class="center">C\'était comment ?</h2>' +
         '<div class="choix">' + RESSENTIS.map(function (x) {
           return '<button data-action="saveRun" data-v="' + x[0] + '"><span class="emoji-big">' + x[1] + '</span> ' + esc(x[2]) + '</button>';
         }).join("") + '</div></div>';
     }
-    var ex = SE.EXERCICES[st.ex], go = st.type === "go";
-    var next = null;
+    // 3 écrans, lisibles téléphone posé par terre :
+    //   AVANT   (bleu)   : on apprend le geste, dessins départ/arrivée, étapes, piège à éviter
+    //   PENDANT (orange) : dessin, chrono géant, un seul rappel à la fois
+    //   REPOS   (bleu)   : chrono géant et l'exercice suivant
+    var go = st.type === "go", next = null;
     for (var j = r.i + 1; j < r.steps.length; j++) { if (r.steps[j].type === "go") { next = r.steps[j]; break; } }
     var gos = r.steps.filter(function (x) { return x.type === "go"; }).length;
     var done = r.steps.slice(0, r.i + (go ? 1 : 0)).filter(function (x) { return x.type === "go"; }).length;
-    var shown = st.type === "repos" && next ? next : st;
-    var shownEx = SE.EXERCICES[shown.ex];
+    var shown = go ? st : next || st, ex = SE.EXERCICES[shown.ex];
     var haut = '<div class="run-haut"><button class="rond" data-action="stopRun" aria-label="Arrêter">✕</button>' +
-      '<div class="run-prog"><div class="jauge"><i style="width:' + Math.round(100 * done / gos) + '%"></i></div>' +
-      '<span>' + done + '/' + gos + (st.tours > 1 ? ' · tour ' + st.tour + '/' + st.tours : "") + '</span></div></div>';
-    var chrono = '<div class="chrono-box"><svg viewBox="0 0 120 120" class="anneau"><circle cx="60" cy="60" r="54" class="fond"/>' +
-      '<circle id="anneau" cx="60" cy="60" r="54" class="plein" style="stroke-dasharray:' + RING.toFixed(1) + ';stroke-dashoffset:' + ringOffset() + '"/></svg>' +
-      '<div id="chrono" class="chrono">' + fmt(Math.ceil(remaining() / 1000)) + '</div></div>';
-    var boutons = '<div class="row run-boutons">' +
-      '<button class="btn secondaire" data-action="pauseRun">' + (r.pausedAt ? "▶ Reprendre" : "❚❚ Pause") + '</button>' +
-      '<button class="btn secondaire" data-action="skipRun">Passer ⏭</button></div>';
+      '<div class="jauge"><i style="width:' + Math.round(100 * done / gos) + '%"></i></div><b>' + (go ? done : done + 1) + '/' + gos + '</b></div>';
+    var titre = '<h1 class="run-titre">' + esc(ex.nom) + (shown.precision ? '<small>' + esc(shown.precision) + '</small>' : "") + '</h1>';
+    var temps = fmt(Math.ceil(remaining() / 1000));
+    var chrono = '<div id="chrono" class="geant' + (temps.length > 2 ? " long" : "") + '">' + temps + '</div><div class="barre-temps"><i id="barre" style="width:' + resteEnPct() + '%"></i></div>';
+    var passer = '<button class="btn secondaire etroit" data-action="skipRun" aria-label="Passer">⏭</button>';
 
-    // EFFORT : écran orange, « À fond ! », l'exercice en grand
-    if (go) {
-      return '<div class="screen run go">' + haut +
-        '<p class="run-etat">🔥 À fond !</p>' +
-        '<h1 class="run-titre">' + esc(ex.nom) + '</h1>' +
-        (st.precision ? '<p class="run-precision">' + esc(st.precision) + '</p>' : "") +
-        (ex.signaux ? '<div class="signal" id="signal" aria-live="assertive">' + esc(r.signal || "👀") + '</div>' : "") +
-        '<div class="run-centre' + (ex.signaux ? ' seul' : '') + '">' + (ex.signaux ? "" : SE.figure(st.ex, 170)) + chrono + '</div>' +
-        '<ul class="consignes">' + ex.consignes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join("") + '</ul>' +
+    // AVANT : au départ, pour chaque nouveau geste, et quand on met en pause pour relire
+    if (st.type === "pret" || st.nouveau || r.pausedAt) {
+      return '<div class="screen run plein avant">' + haut + titre +
+        '<div class="duo' + (ex.poses.length < 2 ? " seul" : "") + '">' + (ex.poses.length < 2 ? '<div class="cadre">' + SE.figure(shown.ex, 150) + '</div>'
+          : '<div class="cadre"><span>Départ</span>' + SE.figure(shown.ex, 150, 0) + '</div><div class="cadre"><span>Arrivée</span>' + SE.figure(shown.ex, 150, 1) + '</div>') + '</div>' +
+        '<ol class="etapes-geste">' + ex.consignes.map(function (c, i) { return '<li><b>' + (i + 1) + '</b><span>' + esc(c) + '</span></li>'; }).join("") +
+        '<li class="attention"><b>!</b><span>' + esc(ex.piege) + '</span></li></ol>' + (ex.fois ? '<p class="fois-geste">Vise ' + esc(ex.fois) + '</p>' : "") +
         '<div class="spacer"></div>' +
-        (next ? '<p class="center run-ensuite">Ensuite : ' + esc(SE.EXERCICES[next.ex].nom) + '</p>' : "") +
-        boutons + '</div>';
+        (r.attente ? '<button class="btn noir" data-action="pauseRun">J\'ai compris, go</button>'
+          : r.pausedAt ? '<div class="run-boutons"><button class="btn noir" data-action="pauseRun">▶ Reprendre</button>' + passer + '</div>'
+          : '<div class="run-boutons"><button class="btn secondaire etroit" data-action="pauseRun" aria-label="Pause">❚❚</button>' +
+            '<button class="btn noir" data-action="skipRun">Prêt · <span id="chrono">' + temps + '</span></button></div>') + '</div>';
     }
 
-    // REPOS (et « Prépare-toi ») : écran bleu clair et calme, gros compte à rebours au centre
-    return '<div class="screen run ' + st.type + '">' + haut +
-      '<p class="run-etat">' + (st.type === "pret" ? "⏳ Prépare-toi" : "😮‍💨 Repos, souffle") + '</p>' +
-      '<div class="chrono-grand">' + chrono + '</div>' +
-      '<div class="card ensuite">' + SE.figure(shown.ex, 90) +
-      '<div><p class="muted" style="margin:0">' + (r.i === 0 ? "On commence par" : "Ensuite") + '</p>' +
-      '<b>' + esc(shownEx.nom) + '</b>' + (shown.precision ? '<br><span class="muted">' + esc(shown.precision) + '</span>' : "") + '</div></div>' +
-      // La consigne de l'exercice qui arrive : on la lit pendant le repos
-      '<ul class="consignes">' + shownEx.consignes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join("") + '</ul>' +
-      '<div class="spacer"></div>' +
-      (r.attente ? '<p class="center" style="margin:0;font-weight:800">Lis la consigne, puis go.</p><button class="btn" data-action="pauseRun">C\'est parti</button>' : boutons) + '</div>';
+    // PENDANT
+    if (go) {
+      var m = numeroMot();
+      return '<div class="screen run plein go">' + haut + titre +
+        (ex.signaux ? '<div class="signal" id="signal" aria-live="assertive">' + esc(r.signal || "👀") + '</div>' : '<div class="cadre souple">' + SE.figure(st.ex, 240) + '</div>') +
+        chrono + '<div class="mot" id="mot" data-i="' + m + '">' + esc(ex.mots[m]) + '</div>' +
+        '<div class="points" aria-hidden="true">' + ex.mots.map(function (x, i) { return '<i class="' + (i === m ? "on" : "") + '"></i>'; }).join("") + '</div>' +
+        '<div class="run-boutons"><button class="btn secondaire" data-action="pauseRun">❚❚ Pause</button>' + passer + '</div></div>';
+    }
+
+    // REPOS
+    return '<div class="screen run plein repos"><h1 class="hidden">Repos</h1>' + haut + '<p class="run-titre">Souffle</p>' + chrono +
+      '<p class="ensuite-mot">Ensuite</p><div class="cadre souple">' + SE.figure(shown.ex, 200) + '</div>' + titre.replace(/h1/g, "h2") +
+      '<div class="run-boutons"><button class="btn secondaire etroit" data-action="pauseRun" aria-label="Pause">❚❚</button><button class="btn secondaire" data-action="skipRun">Je suis prêt ⏭</button></div></div>';
   }
 
   // L'écran des XP gagnés (après une séance guidée ou une saisie libre)
@@ -2201,8 +2282,8 @@
       '<div class="jauge xp"><i id="xp-barre" data-to="' + Math.max(3, Math.round(100 * after.into / after.need)) + '" style="width:' + (up ? 3 : Math.max(3, Math.round(100 * before.into / before.need))) + '%"></i></div>' +
       '<p class="muted" style="margin:4px 0 0">' + after.into + ' / ' + after.need + ' XP</p></div></div></div>' +
       (note ? '<div class="card jaune"><p style="margin:0">' + esc(note) + '</p></div>' : '<p class="center fin-phrase">' + esc(r.phrase) + '</p>') +
-      (r.bonus && xpMobilite() ? '<div class="card bonus-mob"><p style="margin:0 0 4px"><b>🧘 Enchaîne 8 min de mobilité ?</b></p>' +
-        '<p class="muted" style="margin:0 0 10px;color:#111">Des étirements pour finir, c\'est le bon moment : <b>+' + xpMobilite() + ' XP en plus</b>.</p>' +
+      (r.bonus && xpMobilite() ? '<div class="card bonus-mob"><p style="margin:0 0 4px"><b>🧘 Enchaîne ' + SE.minutes(SE.get(r.bonus), myLevel()) + ' min de mobilité ?</b></p>' +
+        '<p class="muted" style="margin:0 0 10px;color:#111">Des mouvements doux pour finir : <b>+' + xpMobilite() + ' XP en plus</b>.</p>' +
         '<button class="btn jaune" data-action="startBonus" data-id="' + r.bonus + '">Go mobilité</button></div>' : "") +
       '<div class="spacer"></div>' +
       '<button class="btn' + (r.bonus && xpMobilite() ? ' secondaire' : '') + '" data-action="closeResult">Au vestiaire</button></div>';
@@ -2480,15 +2561,12 @@
     closeResult: function () { S.result = null; location.hash = "#/vestiaire"; render(); },
     libreSet: function (el) {
       var d = S.draft, k = el.dataset.k, v = el.dataset.v;
-      var typed = document.querySelector('input[name="minutes"]');
-      d.dureeTapee = typed ? typed.value : d.dureeTapee;
       var dist = document.querySelector('input[name="distance"]');
       d.distTapee = dist ? dist.value : d.distTapee;      // sinon la distance s'efface au toucher suivant
       if (k === "duree" || k === "ressenti") v = Number(v);
       d[k] = v;
       if (k === "sport") { var x = LIBRES.filter(function (l) { return l[0] === v; })[0]; d.pilier = x && x[1]; }
-      if (k === "duree") d.dureeTapee = "";
-      render();
+      surPlace();
     },
     regSet: function (el) {
       var r = S.draft.reg, k = el.dataset.k, v = el.dataset.v;
@@ -2757,8 +2835,7 @@
     // Saisie libre (palier 2)
     libre: function (f) {
       var d = S.draft;
-      var typed = f.minutes.value.trim();
-      var min = typed ? Math.round(Number(typed.replace(",", "."))) : d.duree;
+      var min = d.duree || 30;
       if (!d.sport) { toast("Dis ce que tu as fait.", true); return; }
       if (!d.pilier) { toast("Choisis cardio, renfo ou mobilité.", true); return; }
       if (!min || isNaN(min) || min < 5 || min > 300) { toast("Durée entre 5 et 300 minutes.", true); return; }
