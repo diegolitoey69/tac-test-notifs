@@ -2,6 +2,8 @@
    TAC (Tous au Charbon) : le cerveau de l'appli, PALIER 1 (le socle)
    Version 1.1 : nouveau logo + têtes personnalisables
    Version 1.2 : têtes drôles, surnom + prénom, coach adjoint (code coach)
+   PALIER 6    : badges de la semaine (js/badges.js), écran XP, duels,
+                 profil d'un coéquipier, classement qui bouge tout seul
    PALIER 5    : vie de groupe : fil du vestiaire, réactions, classement de la
                  semaine, défis d'équipe (réactions et modèles : js/defis.js)
    PALIER 3    : tableau de bord du coach (alertes, feu de régularité,
@@ -33,6 +35,7 @@
   var AV = window.TAC_AVATARS;
   var SE = window.TAC_SEANCES;
   var GR = window.TAC_GROUPE;
+  var BA = window.TAC_BADGES;
   var app = document.getElementById("app");
 
   // Le "client Supabase" : le téléphone qui appelle la base de données
@@ -73,6 +76,13 @@
     reacts: [],        // palier 5 : les réactions sous ces nouvelles
     groupe: null,      // palier 5 : { classement, tac_semaine, defi }
     p5missing: false,  // la base n'a pas encore reçu le script du palier 5
+    duels: null,       // palier 6 : { duels, badges: { user_id: code }, pris: [user_id], vrac: [user_id] }
+    bonus: [],         // palier 6 : mes XP bonus (duels gagnés)
+    mesBadges: [],     // palier 6 : mes badges, semaine par semaine
+    profils: {},       // palier 6 : les profils de coéquipiers déjà ouverts
+    p6missing: false,  // la base n'a pas encore reçu le script du palier 6
+    presence: null,    // version 6.1 : { rdvs, annules, reglages, coach } (coach = null pour un joueur)
+    presMissing: false, // la base n'a pas encore reçu le script de la version 6.1
     run: null,         // la séance guidée en cours (chrono)
     result: null,      // l'écran de fin (XP gagnés) à afficher
     draft: {}          // saisies en cours (questionnaire, choix d'avatar...)
@@ -124,9 +134,19 @@
     if (/valid email|invalid format|Unable to validate email/i.test(m)) return "Cet email ne marche pas.";
     if (/rate limit|too many/i.test(m)) return "Trop d'essais. Attends quelques minutes.";
     if (/CODE_INCONNU/.test(m)) return "Code inconnu. Vérifie avec ton coach.";
+    if (/RDV_COMMENCE/.test(m)) return "C'est commencé, les réponses sont fermées.";
+    if (/RDV_INTROUVABLE/.test(m)) return "Ce rendez-vous n'est plus au programme.";
+    if (/HEURE_INVALIDE/.test(m)) return "Heure du résumé : entre 8 h et 21 h 30.";
     if (/PAS_COACH/.test(m)) return "Réservé au coach.";
     if (/PAS_CHEF/.test(m)) return "Réservé au coach principal.";
     if (/first_name/.test(m)) return "Prénom : 30 lettres maximum.";
+    if (/DUEL_DEJA_LANCE/.test(m)) return "Tu as déjà lancé ton duel cette semaine.";
+    if (/DUEL_DEJA_RECU/.test(m)) return "Déjà défié cette semaine. Choisis quelqu'un d'autre.";
+    if (/DUEL_MEME_PAIRE/.test(m)) return "Vous avez déjà un duel ensemble cette semaine.";
+    if (/DUEL_DIMANCHE/.test(m)) return "Les duels se lancent du lundi au samedi.";
+    if (/DUEL_LUI_VRAC/.test(m)) return "En vrac en ce moment : pas de duel.";
+    if (/DUEL_VRAC/.test(m)) return "Pas de duel tant que tu es en pause.";
+    if (/DUEL_TROP_TARD|DUEL_INTROUVABLE/.test(m)) return "Ce duel n'est plus disponible.";
     if (/DOUBLON/.test(m)) return "Déjà enregistrée, c'est bon !";
     if (/DUREE_INVALIDE/.test(m)) return "Durée : 5 minutes minimum.";
     if (/DEFI_EN_COURS/.test(m)) return "Un défi est déjà en cours.";
@@ -201,6 +221,8 @@
     S.teamActs = []; S.teamCheckins = []; S.notes = {}; S.p3missing = false;
     S.prefs = null; S.notifs = []; S.matchWeeks = {}; S.p4missing = false;
     S.fil = []; S.filMax = 15; S.reacts = []; S.groupe = null; S.p5missing = false;
+    S.duels = null; S.bonus = []; S.mesBadges = []; S.profils = {}; S.p6missing = false;
+    S.presence = null; S.presMissing = false;
     S.p2missing = false; S.run = null; S.result = null;
     S.draft = {};
   }
@@ -281,7 +303,7 @@
       S.checkins = {};
       (ok(r[3]) || []).forEach(function (x) { S.checkins[x.user_id] = x; });
       S.cfg = ok(r[4]);
-      return Promise.all([loadPalier4(), loadGroupe(), S.role === "coach" ? loadCoach() : null]);
+      return Promise.all([loadPalier4(), loadGroupe(), loadPalier6(), loadPresence(), S.role === "coach" ? loadCoach() : null]);
     });
   }
 
@@ -308,7 +330,7 @@
       sb.from("feed_events").select("id, user_id, kind, title, data, created_at").eq("team_id", tid)
         .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(S.filMax + 1)
     ]).then(function (r) {
-      if (r[0].error || r[1].error) { S.p5missing = true; return; }
+      if (r[0].error || r[1].error) { if (!S.groupe) S.p5missing = true; return; }   // petite coupure de réseau : on garde l'écran tel quel
       S.p5missing = false;
       S.groupe = r[0].data;
       S.fil = r[1].data || [];
@@ -316,6 +338,33 @@
       return sb.from("feed_reactions").select("event_id, user_id, famille, code, created_at")
         .in("event_id", S.fil.map(function (e) { return e.id; })).order("created_at")
         .then(function (x) { S.reacts = x.data || []; });
+    });
+  }
+  // Palier 6 : les duels, les badges portés, mes XP bonus et mes badges
+  function loadPalier6() {
+    var tid = S.team.id, uid = S.user.id;
+    return Promise.all([
+      sb.rpc("team_duels", { p_team: tid }),
+      sb.from("xp_bonus").select("id, xp, title, created_at").eq("team_id", tid).eq("user_id", uid).order("created_at", { ascending: false }),
+      sb.from("weekly_badges").select("monday, badge").eq("team_id", tid).eq("user_id", uid).order("monday", { ascending: false })
+    ]).then(function (r) {
+      if (r[0].error || r[1].error || r[2].error) { if (!S.duels) S.p6missing = true; return; }
+      S.p6missing = false;
+      S.duels = r[0].data; S.bonus = r[1].data || []; S.mesBadges = r[2].data || [];
+      S.profils = {};
+    });
+  }
+  // Version 6.1 : les rendez-vous des 4 semaines à venir et les réponses de chacun
+  function loadPresence() {
+    return sb.rpc("team_presence", { p_team: S.team.id }).then(function (res) {
+      if (res.error) { if (!S.presence) S.presMissing = true; return; }
+      S.presMissing = false; S.presence = res.data;
+    });
+  }
+  function loadNiveaux() {
+    return sb.rpc("team_levels", { p_team: S.team.id }).then(function (res) {
+      if (res.error) return;
+      S.levels = {}; (res.data || []).forEach(function (x) { S.levels[x.user_id] = x; });
     });
   }
   function loadNotifs() {
@@ -730,10 +779,11 @@
   // Onglet 1 : Vestiaire (accueil) : bonjour, défi en cours, classement, fil
   function tabVestiaire() {
     var others = S.members.length - 1;
-    return '<div class="card accent tilt-l"><h2>Salut ' + esc(S.profile.pseudo) + ' !</h2><p style="margin:0"><b>' + esc(phraseDuJour()) + '</b></p>' +
-      (S.p2missing ? "" : '<button class="btn petit secondaire" style="margin-top:12px" data-action="goto" data-to="#/seance">' + (isVrac() ? "Mode en vrac · voir" : "Ma séance du jour") + '</button>') + '</div>' +
+    return duelARepondre() + '<div class="card accent tilt-l"><h2>Salut ' + esc(S.profile.pseudo) + ' !</h2><p style="margin:0"><b>' + esc(phraseDuJour()) + '</b></p>' +
+      (S.p2missing ? "" : '<button class="btn petit secondaire" style="margin-top:12px" data-action="goto" data-to="#/seance">' + (isVrac() ? "Mode en vrac · voir" : "Ma séance du jour") + '</button>') + bandeauXp() + '</div>' +
+      cartePresence() +
       (S.role === "coach" && others < 3 ? '<button class="btn petit jaune" data-action="goto" data-to="#/coach">Inviter mes joueurs</button>' : "") +
-      (S.p2missing || S.p5missing ? carteEquipe() : carteDefi(true) + carteClassement() + leFil());
+      (S.p2missing || S.p5missing ? carteEquipe() : carteDefi(true) + duelsCourt() + carteClassement() + leFil());
   }
 
   // La liste de l'équipe (tant que le palier 5 n'est pas installé dans la base)
@@ -754,39 +804,354 @@
   }
 
   // --- Le classement ---
-  function ligneClassement(x) {
-    var m = membre(x.user_id); if (!m) return "";
-    return '<li class="' + (x.user_id === S.user.id ? "moi" : "") + '"><span class="rang r' + x.rang + '">' + x.rang + '</span>' + AV.svg(m.profile.avatar, 36) +
-      '<span class="cl-nom"><b>' + esc(m.profile.pseudo) + '</b>' + couronne(x.user_id) +
-      '<span class="muted">' + pluriel(x.seances, "séance") + '</span></span><b class="cl-xp">' + x.xp + ' XP</b></li>';
+  // « En vrac » est visible par toute l'équipe, jamais la raison (palier 6)
+  function enVrac(uid) { return isVrac(uid) || !!(S.duels && S.duels.vrac.indexOf(uid) >= 0); }
+  function tagVrac(uid) { return enVrac(uid) ? ' <span class="tag blanc vrac">En vrac</span>' : ""; }
+  // Une tête avec son badge de la semaine en bas à droite, et « en vrac » en bas à gauche
+  function tete(m, taille) {
+    var b = S.duels && S.duels.badges[m.user_id], q = Math.round(taille * 0.5);
+    return '<span class="tete" style="width:' + taille + 'px;height:' + taille + 'px">' + AV.svg(m.profile.avatar, taille) + (b ? BA.svg(b, q) : "") + (enVrac(m.user_id) ? BA.statut(q) : "") + '</span>';
   }
-  function classes() { return S.groupe.classement.filter(function (x) { return x.xp > 0 && membre(x.user_id); }); }
+  function lienProfil(uid) { return uid === S.user.id ? "#/xp" : "#/joueur/" + uid; }
+  function ligneClassement(x, complet) {
+    var m = membre(x.user_id); if (!m) return "";
+    var b = S.duels && BA.badge(S.duels.badges[x.user_id]), vrac = enVrac(x.user_id);
+    var dedans = '<span class="rang r' + (x.xp ? x.rang : "0") + '">' + x.rang + '</span>' + tete(m, 42) +
+      '<span class="cl-nom"><b>' + esc(m.profile.pseudo) + '</b>' + (complet && m.profile.first_name ? ' <span class="prenom">' + esc(m.profile.first_name) + '</span>' : "") + couronne(x.user_id) + (complet ? roleTag(m) : "") +
+      '<span class="muted">' + (vrac ? "En vrac, on l'attend" : x.xp || x.seances ? pluriel(x.seances, "séance") : "S'échauffe encore") + (complet && b && !vrac ? " · " + b.nom : "") + '</span></span><b class="cl-xp">' + x.xp + ' XP</b>';
+    return '<li class="' + (x.user_id === S.user.id ? "moi" : "") + '">' +
+      (S.p6missing ? dedans : '<button class="cl-ligne" data-action="goto" data-to="' + lienProfil(x.user_id) + '">' + dedans + '</button>') + '</li>';
+  }
+  // Tout le monde, dans l'ordre. Ceux à 0 XP sont ex aequo, en bas.
+  function classes() {
+    var l = S.groupe.classement.filter(function (x) { return membre(x.user_id); });
+    var devant = l.filter(function (x) { return x.xp > 0; }).length;
+    l.forEach(function (x) { if (!x.xp) x.rang = devant + 1; });
+    return l;
+  }
 
   // Sur l'accueil : les 3 premiers, et moi si je suis plus loin
   function carteClassement() {
     var l = classes(), moi = l.filter(function (x) { return x.user_id === S.user.id; })[0];
-    var top = l.slice(0, 3);
-    if (moi && top.indexOf(moi) < 0) top.push(moi);
+    var top = l.filter(function (x) { return x.xp > 0; }).slice(0, 3);
+    if (top.length && moi && top.indexOf(moi) < 0) top.push(moi);
     return '<div class="card"><h3>Classement de la semaine</h3>' +
-      (top.length ? '<ol class="classement">' + top.map(ligneClassement).join("") + '</ol>' +
-          (moi ? "" : '<p class="muted" style="margin:8px 0 0">Une séance et tu entres dedans.</p>')
+      (top.length ? '<ol class="classement">' + top.map(function (x) { return ligneClassement(x); }).join("") + '</ol>'
         : '<p style="margin:0"><b>Personne encore.</b> La première place est à prendre.</p>') +
       '<button class="lien voir" data-action="goto" data-to="#/classement">Voir toute l\'équipe (' + S.members.length + ')</button></div>';
   }
 
   function screenClassement() {
-    var l = classes(), dedans = l.map(function (x) { return x.user_id; });
-    var reste = S.members.filter(function (m) { return dedans.indexOf(m.user_id) < 0; });
     var roi = membre(S.groupe.tac_semaine);
     return '<button class="lien retour" data-action="goto" data-to="#/vestiaire">← Retour</button><h1>Classement TAC</h1>' +
-      (roi ? '<div class="card jaune roi">' + AV.svg(roi.profile.avatar, 64) + '<div><span class="tag blanc">👑 TAC de la semaine</span><h2>' + esc(roi.profile.pseudo) + '</h2>' +
+      (roi ? '<div class="card jaune roi">' + tete(roi, 64) + '<div><span class="tag blanc">👑 TAC de la semaine</span><h2>' + esc(roi.profile.pseudo) + '</h2>' +
         '<p style="margin:0">Meilleur total de la semaine dernière.</p></div></div>' : "") +
-      '<div class="card"><h3>Cette semaine</h3>' + (l.length ? '<ol class="classement">' + l.map(ligneClassement).join("") + '</ol>'
-        : '<p style="margin:0"><b>Personne encore.</b> La première place est à prendre.</p>') + '</div>' +
-      (reste.length ? '<div class="card"><h3>' + (l.length ? "Le reste du vestiaire" : "Le vestiaire") + '</h3><ul class="noms" style="margin:0">' + reste.map(function (m) {
-        return '<li>' + AV.svg(m.profile.avatar, 28) + '<span>' + nom(m.profile) + couronne(m.user_id) + roleTag(m) + levelChip(m.user_id) + '</span></li>';
-      }).join("") + '</ul></div>' : "") +
-      '<p class="muted">On compte les XP depuis lundi, et tout repart à zéro le lundi suivant. À égalité : celui qui a fait le plus de séances, puis le premier arrivé.</p>';
+      '<div class="card"><h3>Cette semaine</h3><ol class="classement">' + classes().map(function (x) { return ligneClassement(x, true); }).join("") + '</ol></div>' +
+      '<p class="muted">' + (S.p6missing ? "" : "Touche un joueur pour voir son profil. ") + 'On compte les XP depuis lundi, et tout repart à zéro le lundi suivant. À égalité : celui qui a fait le plus de séances, puis le premier arrivé.</p>';
+  }
+
+  /* ---------- Palier 6 : l'écran XP, les badges et les profils ---------- */
+  function barreNiveau(li) { return '<div class="jauge xp"><i style="width:' + Math.max(3, Math.round(100 * li.into / li.need)) + '%"></i></div>'; }
+
+  // Sur l'accueil, dans la carte « Salut » : combien il manque pour le niveau suivant
+  function bandeauXp() {
+    if (S.p2missing || S.p6missing) return "";
+    var li = levelInfo(myXp());
+    return '<button class="bandeau-xp" data-action="goto" data-to="#/xp"><span class="niveau-rond petit">' + li.level + '</span><span class="bx-txt"><b>Plus que ' + (li.need - li.into) + ' XP pour le niveau ' + (li.level + 1) + '</b>' + barreNiveau(li) + '</span><span class="fleche" aria-hidden="true">›</span></button>';
+  }
+
+  // Une petite phrase qui change, selon le classement
+  function phraseXp() {
+    if (isVrac()) return "Prends ton temps. Tes XP ne bougent pas.";
+    if (S.p5missing || !S.groupe) return "";
+    var l = classes(), i = l.map(function (x) { return x.user_id; }).indexOf(S.user.id), moi = l[i], ph = [];
+    if (!moi || !moi.xp) return "Une séance et tu entres dans la course de la semaine.";
+    var nomDe = function (x) { return membre(x.user_id).profile.pseudo; };
+    if (i > 0) ph.push("Plus que " + (l[i - 1].xp - moi.xp + 1) + " XP pour passer devant " + nomDe(l[i - 1]) + " cette semaine.");
+    if (i === 0) ph.push("Personne devant toi cette semaine. Profite, ça ne dure jamais.");
+    if (l[i + 1] && l[i + 1].xp) ph.push(nomDe(l[i + 1]) + " est juste derrière toi. " + (moi.xp - l[i + 1].xp) + " XP d'avance, c'est tout.");
+    return ph[Math.floor(Date.now() / 60000) % ph.length];
+  }
+
+  // Mes derniers gains : séances et bonus mélangés, le plus récent d'abord
+  function mesGains() {
+    return S.acts.map(function (a) { return { xp: a.xp, quoi: a.title, quand: a.done_at, emoji: SE.PILIERS[a.pillar].emoji }; })
+      .concat(S.bonus.map(function (b) { return { xp: b.xp, quoi: b.title, quand: b.created_at, emoji: "🤧" }; }))
+      .filter(function (g) { return g.xp > 0; })
+      .sort(function (a, b) { return new Date(b.quand) - new Date(a.quand); });
+  }
+
+  function screenXp() {
+    var li = levelInfo(myXp()), gains = mesGains(), moi = membre(S.user.id), compte = {};
+    S.mesBadges.forEach(function (b) { compte[b.badge] = (compte[b.badge] || 0) + 1; });
+    var actuel = S.mesBadges[0] && BA.badge(S.mesBadges[0].badge), n = Object.keys(compte).length;
+    var choisi = S.draft.badge && BA.badge(S.draft.badge);
+    return '<button class="lien retour" data-action="back" data-to="#/vestiaire">← Retour</button>' +
+      '<div class="card jaune xp-haut">' + (moi ? tete(moi, 92) : "") + '<div class="xp-haut-txt"><span class="tag blanc">Niveau ' + li.level + '</span><h1>' + esc(titre(li.level)) + '</h1><p style="margin:0"><b>' + li.xp + ' XP</b> au total</p></div></div>' +
+      '<div class="card"><h3>Plus que ' + (li.need - li.into) + ' XP pour le niveau ' + (li.level + 1) + '</h3>' + barreNiveau(li).replace('jauge xp', 'jauge xp grosse') +
+      '<p class="muted" style="margin:6px 0 0">' + li.into + ' / ' + li.need + ' XP · ensuite : ' + esc(titre(li.level + 1)) + '</p>' +
+      (phraseXp() ? '<p style="margin:10px 0 0"><b>' + esc(phraseXp()) + '</b></p>' : "") + '</div>' +
+      (actuel ? '<div class="card badge-semaine">' + BA.svg(actuel.code, 104) + '<div><span class="tag ' + (actuel.famille === "jaune" ? "" : actuel.famille) + '">Ton badge</span><h2>' + esc(actuel.nom) + '</h2><p style="margin:0"><b>' + esc(actuel.txt) + '</b></p></div></div>'
+        : '<div class="card"><h3>Ton premier badge arrive lundi</h3><p style="margin:0">Il dépend de ta semaine. À toi de choisir lequel.</p></div>') +
+      '<div class="card"><h3>Tes derniers gains</h3>' + (gains.length ? '<ul class="gains">' + gains.slice(0, 8).map(function (g) {
+        return '<li><span aria-hidden="true">' + g.emoji + '</span><span class="g-txt"><b>' + esc(g.quoi) + '</b><span class="muted">' + esc(quandFil(g.quand)) + '</span></span><b class="g-xp">+' + g.xp + '</b></li>';
+      }).join("") + '</ul>' + (S.acts.length ? '<button class="lien voir" data-action="goto" data-to="#/moi/historique">Toutes mes séances</button>' : "")
+        : '<p style="margin:0"><b>Rien pour l\'instant.</b> La première séance rapporte tout de suite.</p>') + '</div>' +
+      '<div class="card"><h3>Ma collection <span class="muted">· ' + n + ' / ' + BA.LISTE.length + '</span></h3><p class="muted" style="margin:0 0 10px">Un badge chaque lundi. Touche-en un pour savoir comment l\'avoir.</p>' +
+      '<div class="collection">' + BA.LISTE.map(function (b) {
+        return '<button class="' + (compte[b.code] ? "" : "a-gagner") + (choisi === b ? " on" : "") + '" aria-label="' + esc(b.nom) + (compte[b.code] ? ", reçu " + compte[b.code] + " fois" : ", pas encore reçu") + '" data-action="voirBadge" data-code="' + b.code + '">' + BA.svg(b.code, 58) + (compte[b.code] > 1 ? '<span class="fois">×' + compte[b.code] + '</span>' : "") + '</button>' +
+          (choisi === b ? '<div class="badge-detail"><b class="bd-nom">' + esc(b.nom) + '</b><span>' + esc(b.pour) + '</span>' + (compte[b.code] ? '<span class="muted">« ' + esc(b.txt) + ' »</span>' : '<span class="muted">Pas encore dans ta collection.</span>') + '</div>' : "");
+      }).join("") + '</div></div>' +
+      (S.mesBadges.length > 1 ? '<div class="card"><h3>Semaine par semaine</h3><ul class="gains">' + S.mesBadges.slice(0, 10).map(function (w) {
+        var b = BA.badge(w.badge); if (!b) return "";
+        return '<li>' + BA.svg(b.code, 38) + '<span class="g-txt"><b>' + esc(b.nom) + '</b><span class="muted">Semaine du ' + new Date(w.monday + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long" }) + '</span></span></li>';
+      }).join("") + '</ul></div>' : "");
+  }
+
+  // Le profil d'un coéquipier : XP, niveau, badges, duels. Jamais la forme ni le ressenti.
+  function screenJoueur(uid) {
+    var m = membre(uid), retour = '<button class="lien retour" data-action="back" data-to="#/classement">← Retour</button>';
+    if (!m) return retour + '<h1>Joueur introuvable</h1><p>Il a peut-être quitté l\'équipe.</p>';
+    var p = S.profils[uid], li = levelInfo(S.levels[uid] ? S.levels[uid].xp : 0), actuel = BA.badge(S.duels.badges[uid]);
+    var c = S.p5missing ? null : classes().filter(function (x) { return x.user_id === uid; })[0];
+    if (!p) sb.rpc("team_profile", { p_team: S.team.id, p_user: uid }).then(function (res) {
+      if (res.error) { toast(errMsg(res.error), true); return; }
+      S.profils[uid] = res.data;
+      if (location.hash === "#/joueur/" + uid) surPlace();
+    });
+    var recus = p ? BA.LISTE.filter(function (b) { return p.badges[b.code]; }) : [];
+    return retour + '<div class="card jaune xp-haut">' + tete(m, 92) + '<div class="xp-haut-txt"><h1>' + esc(m.profile.pseudo) + couronne(uid) + '</h1>' + (m.profile.first_name ? '<p class="prenom" style="margin:0 0 4px">' + esc(m.profile.first_name) + roleTag(m) + '</p>' : "") + tagVrac(uid) + '</div></div>' +
+      '<div class="card"><div class="niveau-ligne"><div class="niveau-rond">' + li.level + '</div><div style="flex:1;min-width:0"><b class="niveau-titre">' + esc(titre(li.level)) + '</b>' + barreNiveau(li) + '<p class="muted" style="margin:4px 0 0">' + li.xp + ' XP au total</p></div></div>' +
+      (c ? '<p style="margin:10px 0 0"><b>Cette semaine :</b> ' + c.xp + ' XP · ' + pluriel(c.seances, "séance") + '</p>' : "") + '</div>' +
+      // Pas de chambrage pour quelqu'un en vrac
+      (actuel && !(enVrac(uid) && actuel.famille === "orange") ? '<div class="card badge-semaine">' + BA.svg(actuel.code, 92) + '<div><span class="tag ' + (actuel.famille === "jaune" ? "" : actuel.famille) + '">Son badge</span><h2>' + esc(actuel.nom) + '</h2><p style="margin:0"><b>' + esc(actuel.txt) + '</b></p></div></div>' : "") +
+      '<div class="card"><h3>Ses badges</h3>' + (!p ? '<p class="muted" style="margin:0">Ça charge…</p>' : recus.length ? '<div class="recus">' + recus.map(function (b) {
+        return '<div>' + BA.svg(b.code, 58) + '<b>' + esc(b.nom) + '</b>' + (p.badges[b.code] > 1 ? '<span class="muted">×' + p.badges[b.code] + '</span>' : "") + '</div>';
+      }).join("") + '</div>' : '<p style="margin:0">Pas encore. Le premier tombe un lundi.</p>') + '</div>' +
+      (p && p.duels ? '<div class="card"><h3>Ses duels</h3><p style="margin:0"><b>' + pluriel(p.victoires, "victoire") + '</b> sur ' + pluriel(p.duels, "duel") + '</p></div>' : "") +
+      (uid === S.user.id ? "" : peutLancer() && !dejaDefie(uid) ? '<button class="btn" data-action="lancerDuel" data-user="' + uid + '">🤧 Le défier en duel</button>' : "") +
+      (S.role === "coach" ? '<button class="btn secondaire petit" data-action="goto" data-to="#/coach/joueur/' + uid + '">Ouvrir sa fiche coach</button>' : "");
+  }
+
+  /* ---------- Palier 6 : les duels « Je t'enrhume » ---------- */
+  function mesDuels(statuts) {
+    return !S.duels ? [] : S.duels.duels.filter(function (d) { return statuts.indexOf(d.status) >= 0 && (d.a === S.user.id || d.b === S.user.id); });
+  }
+  function duelLance() { return mesDuels(["propose", "en_cours", "fini"]).filter(function (d) { return d.a === S.user.id && d.monday === dateKey(weekStart()); })[0]; }
+  function peutLancer() { return !S.p6missing && S.duels && !isVrac() && weekday(new Date()) !== 7 && !duelLance(); }
+  // Pourquoi on ne peut pas défier ce joueur (vide = on peut)
+  function dejaDefie(uid) {
+    if (enVrac(uid)) return "En vrac, pas de duel";
+    if (mesDuels(["propose", "en_cours", "fini"]).some(function (d) { return d.a === uid && d.monday === dateKey(weekStart()); })) return "Vous avez déjà un duel";
+    return S.duels.pris.indexOf(uid) >= 0 ? "Déjà défié cette semaine" : "";
+  }
+  function pseudoDe(uid) { var m = membre(uid); return m ? m.profile.pseudo : "Un ancien"; }
+  function resteHeures(iso) { var h = Math.ceil((new Date(iso) - Date.now()) / 3600000); return h <= 1 ? "moins d'une heure" : h + " h"; }
+
+  // Un duel reçu, en attente de ma réponse : tout en haut de l'accueil et des Défis
+  function duelARepondre() {
+    if (S.p6missing) return "";
+    return mesDuels(["propose"]).filter(function (d) { return d.b === S.user.id && membre(d.a); }).map(function (d) {
+      return '<div class="card bleu-clair duel-recu"><div class="roi">' + tete(membre(d.a), 60) + '<div><h2 style="margin:0">' + esc(pseudoDe(d.a)) + ' veut t\'enrhumer 🤧</h2></div></div>' +
+        '<p style="margin:10px 0">Le plus d\'XP d\'ici dimanche soir gagne. Il te reste <b>' + resteHeures(d.expires_at) + '</b> pour répondre.</p>' +
+        '<div class="row">' + (isVrac() ? "" : '<button class="btn petit" data-action="repondreDuel" data-id="' + d.id + '" data-ok="1">J\'accepte</button>') +
+        '<button class="btn petit secondaire" data-action="repondreDuel" data-id="' + d.id + '" data-ok="">Non merci</button></div></div>';
+    }).join("");
+  }
+  function duelsActifs() { return S.duels.duels.filter(function (d) { return d.status === "en_cours" && membre(d.a) && membre(d.b); }); }
+
+  // Sur l'accueil : une ligne pour suivre les duels en cours
+  function duelsCourt() {
+    if (S.p6missing) return "";
+    var l = duelsActifs(); if (!l.length) return "";
+    var d = l[0];
+    return '<button class="card duels-court" data-action="goto" data-to="#/defis"><span class="fil-emoji" aria-hidden="true">🥊</span><span><b>' + (l.length > 1 ? l.length + " duels en cours" : "Un duel en cours") + '</b><span class="muted">' +
+      esc(pseudoDe(d.a)) + ' ' + d.xp_a + ' – ' + d.xp_b + ' ' + esc(pseudoDe(d.b)) + (l.length > 1 ? "…" : "") + '</span></span><span class="fleche" aria-hidden="true">›</span></button>';
+  }
+
+  function carteDuel(d) {
+    var ma = membre(d.a), mb = membre(d.b), fini = d.status === "fini", moi = d.a === S.user.id || d.b === S.user.id;
+    if (!ma || !mb) return "";
+    var tot = d.xp_a + d.xp_b, pct = tot ? Math.min(92, Math.max(8, Math.round(100 * d.xp_a / tot))) : 50;
+    var fermeture = !fini && d.monday !== dateKey(weekStart());       // dimanche est passé, résultat lundi à 8 h
+    function cote(m, uid) {
+      return '<button class="duel-cote' + (fini && d.winner === uid ? " gagnant" : "") + '" data-action="goto" data-to="' + lienProfil(uid) + '">' + tete(m, 58) + '<b>' + esc(m.profile.pseudo) + '</b></button>';
+    }
+    return '<div class="card duel' + (moi ? " a-moi" : "") + '"><div class="duel-vs">' + cote(ma, d.a) +
+      '<div class="duel-score"><b>' + d.xp_a + ' – ' + d.xp_b + '</b><span class="muted">XP</span></div>' + cote(mb, d.b) + '</div>' +
+      '<div class="duel-barre" role="img" aria-label="' + d.xp_a + ' à ' + d.xp_b + '"><i style="width:' + pct + '%"></i></div>' +
+      '<p class="center" style="margin:8px 0 0"><b>' + (fini ? (d.winner ? "🏆 " + esc(pseudoDe(d.winner)) + " gagne, +25 XP" : "🤝 Match nul")
+        : fermeture ? "Terminé. Résultat lundi à 8 h." : tot === 0 ? "Personne n'a encore dégainé." : d.xp_a === d.xp_b ? "Égalité. Ça va se jouer au mental." : esc(pseudoDe(d.xp_a > d.xp_b ? d.a : d.b)) + " mène.") + '</b></p>' + '</div>';
+  }
+
+  // Dans l'onglet Défis
+  function blocDuels() {
+    var actifs = duelsActifs(), finis = S.duels.duels.filter(function (d) { return d.status === "fini"; });
+    var attente = mesDuels(["propose"]).filter(function (d) { return d.a === S.user.id; })[0], lance = duelLance();
+    return '<div style="margin-top:8px"><h2 style="margin:0">Je t\'enrhume 🤧</h2><p class="muted" style="margin:2px 0 0">Un duel jusqu\'à dimanche soir. Le plus d\'XP gagne, +25 XP pour le vainqueur.</p></div>' +
+      (attente ? '<div class="card"><p style="margin:0"><b>En attente de ' + esc(pseudoDe(attente.b)) + '.</b> Encore ' + resteHeures(attente.expires_at) + ' pour répondre.</p><button class="lien voir" data-action="retirerDuel" data-id="' + attente.id + '">Retirer l\'invitation</button></div>' : "") +
+      actifs.map(carteDuel).join("") +
+      (peutLancer() ? '<button class="btn" data-action="choisirDuel">Lancer un duel</button>'
+        : '<p class="muted center" style="margin:0">' + (isVrac() ? "Les duels t'attendront." : lance ? "Tu as lancé ton duel de la semaine. Le prochain, c'est lundi." : "Les duels se lancent du lundi au samedi.") + '</p>') +
+      (finis.length ? '<h3 style="margin:8px 0 -6px">Derniers résultats</h3>' + finis.map(carteDuel).join("") : "");
+  }
+  function screenChoisirDuel() {
+    var l = S.p5missing ? S.members.map(function (m) { return { user_id: m.user_id, xp: 0, seances: 0 }; }) : classes();
+    return '<button class="lien retour" data-action="duelRetour">← Retour</button><h1>Tu enrhumes qui ?</h1>' +
+      '<p style="margin:-8px 0 0">Il a 48 h pour accepter. Le compteur part à zéro à ce moment-là.</p>' +
+      '<div class="choix">' + l.filter(function (x) { return x.user_id !== S.user.id; }).map(function (x) {
+        var m = membre(x.user_id), non = dejaDefie(x.user_id), lv = S.levels[x.user_id];
+        return '<button class="adversaire" ' + (non ? "disabled" : "") + ' data-action="lancerDuel" data-user="' + x.user_id + '">' + tete(m, 46) + '<span>' + nom(m.profile) + '<span class="muted">' + (non || (lv ? "Niveau " + lv.level + " · " : "") + x.xp + " XP cette semaine") + '</span></span></button>';
+      }).join("") + '</div>';
+  }
+
+  /* ---------- Version 6.1 : la présence aux entraînements et matchs ----------
+     Les rendez-vous viennent tout seuls du calendrier (fonction tac_rdv dans la base).
+     Le compte ne montre que les joueurs : les coachs répondent, mais sur une ligne à part. */
+  var REPONSES = [
+    { code: "oui",    emoji: "✅", bouton: "Je viens",             groupe: "Présents" },
+    { code: "blesse", emoji: "🩹", bouton: "Je viens mais blessé", groupe: "Blessés qui viennent" },
+    { code: "non",    emoji: "❌", bouton: "Je ne viens pas",      groupe: "Absents" }
+  ];
+  function jourDe(day) { return new Date(day + "T12:00:00"); }
+  function majuscule(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+  function heureTxt(h) { return h ? Number(h.slice(0, 2)) + " h" + (h.slice(3) === "00" ? "" : " " + h.slice(3)) : ""; }
+  function rdvNom(r) { return r.kind === "match" ? "Match" : "Entraînement"; }
+  function rdvJour(day) {
+    return day === todayKey() ? "Aujourd'hui" : day === dateKey(addDays(new Date(), 1)) ? "Demain" : majuscule(jourLong(day));
+  }
+  function rdvQuand(r) { return rdvJour(r.day) + (r.heure ? " · " + heureTxt(r.heure) : ""); }
+  function rdvOuvert(r) { return !r.annule && new Date(r.debut).getTime() > Date.now(); }
+  // Le prochain rendez-vous. Une fois commencé, il reste affiché 2 heures.
+  function prochainRdv() {
+    return S.presence.rdvs.filter(function (r) { return !r.annule && new Date(r.debut).getTime() + (r.heure ? 7200000 : 0) > Date.now(); })[0] || null;
+  }
+  function joueurs() { return S.members.filter(function (m) { return m.role === "player"; }); }
+  function lesCoachs() { return S.members.filter(function (m) { return m.role === "coach"; }); }
+  // Les joueurs qui ont donné cette réponse ("" = pas de réponse)
+  function quiA(r, code) { return joueurs().filter(function (m) { return (r.gens[m.user_id] || "") === code; }); }
+  // « 9 présents · 2 blessés qui viennent · 1 absent · 1 sans réponse »
+  function compteTxt(r) {
+    var o = quiA(r, "oui").length, b = quiA(r, "blesse").length, n = quiA(r, "non").length, s = quiA(r, "").length;
+    return [pluriel(o, "présent"), b ? pluriel(b, "blessé") + (b > 1 ? " qui viennent" : " qui vient") : "", n ? pluriel(n, "absent") : "", s ? s + " sans réponse" : ""]
+      .filter(Boolean).map(function (t) { return t.replace(/ /g, "\u00a0"); }).join("\u00a0· ");   // on ne coupe jamais « 2 blessés » en deux
+  }
+  function boutonsPresence(r) {
+    var ma = r.gens[S.user.id];
+    return '<div class="pres-boutons">' + REPONSES.map(function (x) {
+      return '<button class="' + x.code + (ma === x.code ? " on" : "") + '" aria-pressed="' + (ma === x.code) + '" data-action="repondrePresence" data-day="' + r.day + '" data-v="' + x.code + '"><span aria-hidden="true">' + x.emoji + '</span>' + x.bouton + '</button>';
+    }).join("") + '</div>' + (S.draft.proposeVrac === r.day ? '<div class="pres-vrac"><p style="margin:0 0 8px"><b>Tu veux aussi passer « en vrac » ?</b> Tes séances se mettent en pause, sans perdre de points.</p>' +
+      '<div class="row"><button class="btn petit bleu" data-action="vracAsk">Oui</button><button class="btn petit secondaire" data-action="passerVrac">Non merci</button></div></div>' : "");
+  }
+  function lignePresence(r) {
+    return '<button class="pres-compte" data-action="goto" data-to="#/presence/' + r.day + '"><b>' + compteTxt(r) + '</b><span class="fleche" aria-hidden="true">›</span></button>';
+  }
+  // Sur l'accueil : le prochain rendez-vous seulement
+  function cartePresence() {
+    if (S.presMissing || !S.presence) return "";
+    var r = prochainRdv(); if (!r) return "";
+    var fin = dateKey(addDays(jourDe(r.day), 6));
+    var reste = S.presence.rdvs.filter(function (x) { return x.day > r.day && x.day <= fin && rdvOuvert(x) && !x.gens[S.user.id]; }).length;
+    return '<div class="card presence"><span class="tag">Prochain rendez-vous</span><h3>' + rdvNom(r) + '</h3><p class="pres-quand">' + esc(rdvQuand(r)) + '</p>' +
+      (rdvOuvert(r) ? boutonsPresence(r) : '<p style="margin:0"><b>C\'est parti !</b> Les réponses sont fermées.</p>') + lignePresence(r) +
+      '<button class="lien voir" data-action="goto" data-to="#/presence">' + (reste ? "Répondre aussi pour la suite (" + reste + ")" : "Voir les prochains") + '</button></div>';
+  }
+  // Les prochains rendez-vous : répondre à tout d'un coup
+  function screenPresence() {
+    var l = S.presence.rdvs.filter(function (r) { return r.annule || rdvOuvert(r); });
+    return '<button class="lien retour" data-action="goto" data-to="#/vestiaire">← Retour</button><h1>Tu viens ?</h1>' +
+      '<p style="margin:-8px 0 0">Tu peux changer d\'avis jusqu\'au début. Même blessé, viens.</p>' +
+      (l.length ? l.map(function (r) {
+        return r.annule ? '<div class="card locked"><b>' + rdvNom(r) + ' annulé</b><br><span class="muted">' + esc(rdvJour(r.day)) + '</span></div>'
+          : '<div class="card presence"><h3>' + rdvNom(r) + '</h3><p class="pres-quand">' + esc(rdvQuand(r)) + '</p>' + boutonsPresence(r) + lignePresence(r) + '</div>';
+      }).join("") : '<div class="card"><p style="margin:0"><b>Rien de prévu.</b> Le calendrier est vide.</p></div>');
+  }
+  // Un rendez-vous : qui vient, nom par nom. Une fois commencé, le coach peut corriger.
+  function screenRdvDetail(day) {
+    var retour = '<button class="lien retour" data-action="back" data-to="#/presence">← Retour</button>';
+    var passe = S.presence.coach && S.presence.coach.passes.filter(function (x) { return x.day === day; })[0];
+    if (passe) return retour + corrigerRdv(passe);
+    var r = S.presence.rdvs.filter(function (x) { return x.day === day; })[0];
+    if (!r || r.annule) return retour + '<h1>' + (r ? rdvNom(r) + " annulé" : "Rendez-vous introuvable") + '</h1><p>' + esc(rdvJour(day)) + '</p>';
+    function gens(l) { return '<ul class="pres-gens">' + l.map(function (m) { return '<li>' + tete(m, 38) + '<span>' + nom(m.profile) + '</span></li>'; }).join("") + '</ul>'; }
+    var groupes = REPONSES.concat([{ code: "", emoji: "⏳", groupe: "Sans réponse" }]);
+    return retour + '<h1>' + rdvNom(r) + '</h1><p class="pres-quand" style="margin-top:-10px">' + esc(rdvQuand(r)) + '</p>' +
+      groupes.map(function (g) {
+        var l = quiA(r, g.code);
+        return l.length || g.code === "oui" ? '<div class="card"><h3>' + g.emoji + ' ' + g.groupe + ' (' + l.length + ')</h3>' + (l.length ? gens(l) : '<p class="muted" style="margin:0">Personne pour l\'instant.</p>') + '</div>' : "";
+      }).join("") +
+      '<div class="card bleu-clair"><h3>Coachs</h3><ul class="pres-gens">' + lesCoachs().map(function (m) {
+        var x = REPONSES.filter(function (y) { return y.code === r.gens[m.user_id]; })[0];
+        return '<li>' + tete(m, 38) + '<span>' + nom(m.profile) + '<span class="muted"> · ' + (!x ? "pas répondu" : x.code === "oui" ? "vient" : x.code === "blesse" ? "vient, blessé" : "ne vient pas") + '</span></span></li>';
+      }).join("") + '</ul><p class="muted" style="margin:8px 0 0">Pas comptés avec les joueurs.</p></div>';
+  }
+
+  // --- Espace coach ---
+  function etaitLa(g) { return !!g && (g.venu === null || g.venu === undefined ? g.rep === "oui" || g.rep === "blesse" : g.venu); }
+  function corrigerRdv(r) {
+    var la = joueurs().filter(function (m) { return etaitLa(r.gens[m.user_id]); }).length;
+    return '<h1>Qui était là ?</h1><p style="margin:-8px 0 0"><b>' + rdvNom(r) + ' · ' + esc(rdvJour(r.day)) + '</b><br>' + la + ' sur ' + joueurs().length + '. Corrige seulement ce qui est faux.</p>' +
+      '<div class="card"><ul class="pres-gens">' + joueurs().map(function (m) {
+        var g = r.gens[m.user_id], ici = etaitLa(g), x = REPONSES.filter(function (y) { return g && y.code === g.rep; })[0];
+        return '<li>' + tete(m, 38) + '<span>' + nom(m.profile) + '<span class="muted dit">' + (x ? "Avait dit : " + x.bouton.toLowerCase() : "N'avait pas répondu") + '</span></span>' +
+          '<button class="venu' + (ici ? " on" : "") + '" aria-pressed="' + ici + '" data-action="marquerVenu" data-user="' + m.user_id + '" data-day="' + r.day + '" data-v="' + (ici ? "" : "1") + '">' + (ici ? "Là" : "Pas là") + '</button></li>';
+      }).join("") + '</ul></div><button class="lien" data-action="annulerRdv" data-day="' + r.day + '" data-v="1">Ça n\'a pas eu lieu</button>';
+  }
+  function tauxTxt(n, sur) { return sur ? Math.round(100 * n / sur) + " %" : "–"; }
+  // Dans l'espace coach : une carte, le reste derrière
+  function carteCoachPresence() {
+    if (S.presMissing || !S.presence) return "";
+    var r = prochainRdv();
+    return '<button class="card pres-coach" data-action="goto" data-to="#/coach/presence"><span class="pc-txt"><b>' + (r ? rdvNom(r) + ' · ' + esc(rdvQuand(r)) : "Présences") + '</b><span class="muted">' + (r ? compteTxt(r) : "Aucun rendez-vous prévu") + '</span></span><span class="fleche" aria-hidden="true">›</span></button>';
+  }
+  function fichePresence(uid) {
+    var t = S.presence && S.presence.coach && S.presence.coach.taux[uid];
+    if (!t) return "";
+    return '<div class="card"><h3>Présence</h3>' + (t.saison_sur ? '<p style="margin:0"><b>' + tauxTxt(t.mois, t.mois_sur) + '</b> ce mois (' + t.mois + '/' + t.mois_sur + ') · <b>' + tauxTxt(t.saison, t.saison_sur) + '</b> cette saison (' + t.saison + '/' + t.saison_sur + ')</p>' : '<p class="muted" style="margin:0">Pas encore de rendez-vous passé.</p>') + '</div>';
+  }
+  function enteteCoach(titre, vers) {
+    return '<header class="topbar">' + logoTac("mini") + '<div class="team">' + titre + '</div><button class="btn-coach" data-action="goto" data-to="' + vers + '">Retour</button></header>';
+  }
+  function screenPresenceCoach() {
+    var r = prochainRdv(), c = S.presence.coach, att = r ? quiA(r, "") : [];
+    var tri = joueurs().slice().sort(function (a, b) {
+      var x = c.taux[a.user_id] || {}, y = c.taux[b.user_id] || {};
+      return (x.saison_sur ? x.saison / x.saison_sur : 2) - (y.saison_sur ? y.saison / y.saison_sur : 2) || a.profile.pseudo.localeCompare(b.profile.pseudo);
+    });
+    return enteteCoach("Présences", "#/coach") + '<div class="screen"><h1>Présences</h1>' +
+      (r ? '<div class="card jaune"><h3>' + rdvNom(r) + '</h3><p class="pres-quand">' + esc(rdvQuand(r)) + '</p>' + lignePresence(r) +
+        (att.length ? '<p style="margin:12px 0 0"><b>N\'ont pas répondu :</b> ' + att.map(function (m) { return esc(m.profile.pseudo); }).join(", ") + '</p>' : joueurs().length ? '<p style="margin:12px 0 0"><b>Tout le monde a répondu.</b></p>' : "") + '</div>'
+        : '<div class="card"><p style="margin:0"><b>Aucun rendez-vous prévu.</b></p></div>') +
+      '<button class="btn secondaire petit" data-action="goto" data-to="#/coach/rdv">Heures, annulations, vacances</button>' +
+      '<h2 style="margin-top:8px">Qui était là ?</h2>' +
+      (c.passes.length ? '<div class="card pres-passes">' + c.passes.map(function (p) {
+        var la = joueurs().filter(function (m) { return etaitLa(p.gens[m.user_id]); }).length;
+        return '<button class="pres-compte" data-action="goto" data-to="#/presence/' + p.day + '"><span><b>' + rdvNom(p) + '</b> <span class="muted">· ' + esc(rdvJour(p.day)) + '</span></span><b>' + la + '/' + joueurs().length + '</b></button>';
+      }).join("") + '</div>' : '<div class="card"><p class="muted" style="margin:0">Le premier apparaîtra ici dès qu\'il aura commencé. Tu pourras corriger les absents.</p></div>') +
+      '<h2 style="margin-top:8px">Taux de présence</h2><div class="card"><table class="taux"><thead><tr><th>Joueur</th><th>Mois</th><th>Saison</th></tr></thead><tbody>' + tri.map(function (m) {
+        var t = c.taux[m.user_id] || {};
+        return '<tr><td>' + nom(m.profile) + tagVrac(m.user_id) + '</td><td>' + tauxTxt(t.mois, t.mois_sur) + '</td><td><b>' + tauxTxt(t.saison, t.saison_sur) + '</b>' + (t.saison_sur ? '<span class="muted">' + t.saison + '/' + t.saison_sur + '</span>' : "") + '</td></tr>';
+      }).join("") + '</tbody></table><p class="muted legende">Un blessé qui vient compte comme présent. Seuls les coachs voient ces chiffres.</p></div></div>';
+  }
+  // Les dates : heures habituelles, une date à part, annulations, vacances
+  function screenRdv() {
+    var g = S.presence.reglages, jours = (S.cfg && S.cfg.training_days) || [];
+    function champ(label, name, v) { return '<label class="champ heure"><span>' + label + '</span><input class="input" type="time" name="' + name + '" value="' + esc(v || "") + '"></label>'; }
+    return enteteCoach("Rendez-vous", "#/coach/presence") + '<div class="screen"><h1>Rendez-vous</h1>' +
+      '<form class="card" data-form="rdvReglages"><h3>Heures habituelles</h3>' +
+      jours.map(function (j) { return champ("Entraînement " + JOURS[j].toLowerCase(), "t" + j, g.entrainement[j]); }).join("") + champ("Match", "match", g.match) +
+      '<h3 style="margin-top:18px">Ton résumé</h3>' + champ("Entraînement, le jour même", "re", g.resume_entrainement) + champ("Match, la veille", "rm", g.resume_match) +
+      '<button class="btn petit" type="submit" style="margin-top:14px">Enregistrer</button></form>' +
+      '<form class="card bleu-clair" data-form="rdvVacances"><h3>Vacances</h3><p style="margin:0">Annule tout entre deux dates. Personne n\'est relancé.</p>' +
+      '<label class="champ heure"><span>Du</span><input class="input" type="date" name="du" min="' + todayKey() + '" value="' + todayKey() + '"></label><label class="champ heure"><span>Au</span><input class="input" type="date" name="au" min="' + todayKey() + '"></label>' +
+      '<button class="btn petit secondaire" type="submit" style="margin-top:14px">Tout annuler</button></form>' +
+      '<h2 style="margin-top:8px">Les 4 semaines à venir</h2><p class="muted" style="margin:-10px 0 0">Touche une date pour changer l\'heure ou l\'annuler.</p><div class="choix">' + S.presence.rdvs.map(function (r) {
+        var ouvert = S.draft.rdv === r.day;
+        return '<div class="card rdv' + (r.annule ? " locked" : "") + '"><button class="pres-compte" aria-expanded="' + ouvert + '" data-action="ouvrirRdv" data-day="' + r.day + '"><span><b>' + rdvNom(r) + '</b><span class="muted dit">' + esc(rdvJour(r.day)) + '</span></span><b>' + (r.annule ? "Annulé" : r.heure ? heureTxt(r.heure) : "Heure ?") + '</b></button>' +
+          (!ouvert ? "" : r.annule ? '<button class="btn petit" data-action="annulerRdv" data-day="' + r.day + '" data-v="">Remettre au programme</button>'
+            : '<form data-form="rdvHeure" data-day="' + r.day + '">' + champ("Heure ce jour-là", "heure", r.heure) + '<div class="row" style="margin-top:12px"><button class="btn petit" type="submit">Enregistrer</button><button class="btn petit danger" type="button" data-action="annulerRdv" data-day="' + r.day + '" data-v="1">Annuler</button></div></form>') + '</div>';
+      }).join("") + '</div>' +
+      '<button class="lien" data-action="goto" data-to="#/coach/matchs">Changer un jour de match</button></div>';
   }
 
   // --- Le fil du vestiaire ---
@@ -802,12 +1167,19 @@
   // Une nouvelle = un dessin, une phrase, un détail
   function texteFil(e) {
     var x = e.data || {}, m = membre(e.user_id), n = '<b>' + esc(m ? m.profile.pseudo : "Un ancien") + '</b>' + couronne(e.user_id), t = esc(e.title);
-    var tete = m ? AV.svg(m.profile.avatar, 44) : '<span class="fil-emoji">👤</span>';
+    var teteFil = !m ? '<span class="fil-emoji">👤</span>' : S.p6missing ? AV.svg(m.profile.avatar, 44)
+      : '<button class="fil-profil" aria-label="Profil de ' + esc(m.profile.pseudo) + '" data-action="goto" data-to="' + lienProfil(m.user_id) + '">' + tete(m, 44) + '</button>';
+    function gras(uid) { return '<b>' + esc(pseudoDe(uid)) + '</b>'; }
     switch (e.kind) {
-      case "seance": return [tete, n + (x.libre ? " a noté " : " a fini ") + '<b>' + t + '</b>', x.minutes + " min" + (x.xp ? " · +" + x.xp + " XP" : "")];
-      case "niveau": return [tete, n + ' passe <b>niveau ' + x.niveau + '</b>', titre(x.niveau), "jaune"];
-      case "arrivee": return [tete, n + ' rejoint le vestiaire', "Bienvenue au charbon"];
-      case "tac_semaine": return [tete, n + ' est le <b>TAC de la semaine</b> 👑', x.xp + " XP la semaine dernière", "jaune"];
+      case "seance": return [teteFil, n + (x.libre ? " a noté " : " a fini ") + '<b>' + t + '</b>', x.minutes + " min" + (x.xp ? " · +" + x.xp + " XP" : "")];
+      case "niveau": return [teteFil, n + ' passe <b>niveau ' + x.niveau + '</b>', titre(x.niveau), "jaune"];
+      case "arrivee": return [teteFil, n + ' rejoint le vestiaire', "Bienvenue au charbon"];
+      case "tac_semaine": return [teteFil, n + ' est le <b>TAC de la semaine</b> 👑', x.xp + " XP la semaine dernière", "jaune"];
+      case "duel_lance": return ['<span class="fil-emoji">🥊</span>', gras(x.a) + ' et ' + gras(x.b) + ' : le duel est lancé', "Le plus d'XP d'ici dimanche soir gagne"];
+      case "duel_fini": return ['<span class="fil-emoji">' + (x.g ? "🤧" : "🤝") + '</span>',
+        x.g ? esc(x.phrase).replace("{g}", function () { return gras(x.g); }).replace("{p}", function () { return gras(x.p); }) : gras(x.a) + ' et ' + gras(x.b) + '. ' + esc(x.phrase),
+        "Duel : " + esc(x.score) + (x.g ? " · +25 XP" : ""), "jaune"];
+      case "badges": return ['<span class="fil-emoji">🎖️</span>', '<b>Les badges de la semaine sont tombés</b>', "Regarde les têtes dans le classement", "jaune"];
       case "defi_lance": return ['<span class="fil-emoji">📣</span>', 'Nouveau défi : <b>' + t + '</b>', x.target + " " + esc(x.unite) + " à nous tous", "bleu-clair"];
       case "defi_reussi": return ['<span class="fil-emoji">🏆</span>', 'Défi réussi : <b>' + t + '</b>', x.target + " " + esc(x.unite) + ", c'est plié", "jaune"];
       default: return ['<span class="fil-emoji">🏁</span>', 'Défi terminé : <b>' + t + '</b>', x.n + " sur " + x.target + ". On remet ça ?"];
@@ -902,13 +1274,15 @@
     if (S.p2missing || S.p5missing) return '<h1>Défis</h1>' + bientot;
     var d = S.groupe.defi, coach = S.role === "coach";
     if (S.draft.defi && coach) return screenLancerDefi();
-    return '<h1>Défis</h1>' +
+    if (S.draft.duel && peutLancer()) return screenChoisirDuel();
+    return '<h1>Défis</h1>' + duelARepondre() +
       (d ? carteDefi(false) + (coach && !d.done_at ? '<a class="btn whatsapp petit" href="https://wa.me/?text=' + encodeURIComponent(whatsappDefi(d)) + '" target="_blank" rel="noopener">Prévenir sur WhatsApp</a>' +
             '<button class="lien" data-action="annulerDefi">Annuler ce défi</button>' : "")
         : coach ? "" : '<div class="card accent tilt-r"><h3>Pas de défi en ce moment.</h3><p style="margin:0"><b>Le coach mijote un truc. Prépare tes excuses.</b></p></div>') +
+      (S.p6missing ? bientot : blocDuels()) +
       (coach && (!d || d.done_at) ? '<h2 style="margin-top:8px">Lancer un défi d\'équipe</h2><div class="choix">' + GR.DEFIS.map(function (m) {
         return '<button data-action="choisirDefi" data-k="' + m.key + '">' + m.emoji + ' ' + esc(m.nom) + '<span class="muted">' + esc(m.txt) + '</span></button>';
-      }).join("") + '</div>' : "") + bientot;
+      }).join("") + '</div>' : "");
   }
   function screenLancerDefi() {
     var f = S.draft.defi, m = modeleDefi(f.key);
@@ -928,13 +1302,14 @@
     var ns = notifStatus();
     var notifLine = ns === "granted" ? "Activées ✅" : ns === "denied" ? "Bloquées dans les réglages" : ns === "indispo" ? (isIOS() && !isStandalone() ? "Installe l'appli d'abord" : "Pas dispo ici") : "Pas encore activées";
     var lvNote = S.priv && S.priv.level_source === "coach" ? '<p class="muted" style="margin:6px 0 0">Niveau ajusté par le coach.</p>' : "";
-    return '<div class="card"><div class="membre">' + AV.svg(S.profile.avatar, 72) +
+    return '<div class="card"><div class="membre">' + (membre(S.user.id) ? tete(membre(S.user.id), 72) : AV.svg(S.profile.avatar, 72)) +
       '<div class="nom"><h2 style="margin:0">' + esc(S.profile.pseudo) + '</h2>' +
       (S.profile.first_name ? '<p class="prenom" style="margin:0 0 4px">' + esc(S.profile.first_name) + '</p>' : "") +
       levelTag(S.priv) + roleTag({ role: S.role, user_id: S.user.id }) + '</div></div>' + lvNote +
       (S.p2missing ? "" : (function () { var li = levelInfo(myXp()); return '<p style="margin:10px 0 0"><b>Niveau ' + li.level + ' · ' + esc(titre(li.level)) + '</b> <span class="muted">· ' + li.xp + ' XP au total</span></p>'; })()) +
       '</div>' +
       '<div class="choix">' +
+      (S.p2missing || S.p6missing ? "" : '<button data-action="goto" data-to="#/xp">Mes XP et mes badges <span class="muted">· ' + pluriel(S.mesBadges.length, "badge") + ' reçu' + (S.mesBadges.length > 1 ? "s" : "") + '</span></button>') +
       (S.p2missing ? "" : '<button data-action="goto" data-to="#/moi/historique">Mes séances <span class="muted">· ' + S.acts.length + '</span></button>') +
       '<button data-action="goto" data-to="#/moi/profil">Modifier surnom, prénom et tête</button>' +
       '<button data-action="goto" data-to="#/moi/sante">Taille et poids <span class="muted">' + (S.health && (S.health.height_cm || S.health.weight_kg) ? "· renseignés" : "· facultatif") + '</span></button>' +
@@ -950,7 +1325,7 @@
   /* ---------- Palier 4 : les notifications ---------- */
   var MODES_NOTIF = {
     tout:      { court: "Tout", nom: "Tout", txt: "Tes rappels, et toutes les nouvelles de l'équipe : niveaux, nouveaux joueurs…" },
-    essentiel: { court: "L'essentiel", nom: "Seulement ce qui me concerne", txt: "Tes rappels de séance, la relance si tu décroches, les défis d'équipe. Les nouvelles de l'équipe restent dans la cloche, sans sonner." },
+    essentiel: { court: "L'essentiel", nom: "Seulement ce qui me concerne", txt: "Tes rappels de séance, la relance si tu décroches, les défis d'équipe, tes duels, et ta réponse pour les entraînements et matchs. Les nouvelles de l'équipe restent dans la cloche, sans sonner." },
     aucune:    { court: "Aucune", nom: "Aucune", txt: "Rien ne sonne. Tout reste dans la cloche 🔔." }
   };
   var MOMENTS = [["", "Non merci"], ["matin", "Matin · 8h30"], ["midi", "Midi · 12h30"], ["apresmidi", "Après-midi · 16h30"], ["soir", "Soir · 20h30"]];
@@ -1174,6 +1549,7 @@
         weekMatchCard() +
         (S.p4missing ? "" : '<button class="lien" style="align-self:flex-start;padding-left:0;margin-top:-8px" data-action="goto" data-to="#/coach/matchs">📅 Remplir le calendrier des matchs</button>') +
         (S.p5missing ? "" : '<button class="lien" style="align-self:flex-start;padding-left:0;margin-top:-14px" data-action="goto" data-to="#/defis">📣 ' + (S.groupe.defi && !S.groupe.defi.done_at ? "Voir le défi d\'équipe" : "Lancer un défi d\'équipe") + '</button>') +
+        carteCoachPresence() +
         // 3. Qui a fait quoi
         '<h2 style="margin-top:8px">Qui a fait quoi</h2>' + activiteRecente() +
         // 4. L'objectif de l'équipe
@@ -1262,6 +1638,7 @@
       levelTag(m.priv) + roleTag(m) + '</div><span class="feu gros">' + FEUX[f] + '</span></div>' +
       (lv ? '<p style="margin:10px 0 0"><b>Niveau ' + lv.level + ' · ' + esc(titre(lv.level)) + '</b> <span class="muted">· ' + lv.xp + ' XP</span></p>' : "") +
       (f === "bleu" ? '<p style="margin:8px 0 0"><span class="tag orange">Indispo</span> <span class="muted">Pas de détail : c\'est privé.</span></p>' : "") + '</div>' +
+      fichePresence(uid) +
       // 4 semaines
       '<div class="card"><h3>4 dernières semaines</h3><div class="barres">' + semaines.map(function (s) {
         return '<div class="barre-col"><div class="barre">' + ["cardio", "mobilite", "renfo"].map(function (p) {
@@ -1365,8 +1742,10 @@
     if (c.week_match_monday === k) return c.week_match_day || null;
     return c.match_day || null;
   }
-  function isMatchDate(d) { var m = matchDayOfWeek(weekStart(d)); return !!m && weekday(d) === m; }
-  function isTrainingDate(d) { return !!(S.cfg && S.cfg.training_days && S.cfg.training_days.indexOf(weekday(d)) >= 0); }
+  // Une date annulée par le coach redevient un jour normal
+  function estAnnule(d) { return !!S.presence && S.presence.annules.indexOf(dateKey(d)) >= 0; }
+  function isMatchDate(d) { var m = matchDayOfWeek(weekStart(d)); return !!m && weekday(d) === m && !estAnnule(d); }
+  function isTrainingDate(d) { return !!(S.cfg && S.cfg.training_days && S.cfg.training_days.indexOf(weekday(d)) >= 0) && !estAnnule(d); }
 
   // Quel genre de journée ? match, veille, lendemain, entrainement ou libre
   function dayType() {
@@ -1391,7 +1770,7 @@
     while (rest >= 100 + 25 * lvl) { rest -= 100 + 25 * lvl; lvl++; }
     return { level: lvl, into: rest, need: 100 + 25 * lvl, xp: xp || 0 };
   }
-  function myXp() { return S.acts.reduce(function (a, x) { return a + x.xp; }, 0); }
+  function myXp() { return S.acts.concat(S.bonus).reduce(function (a, x) { return a + x.xp; }, 0); }
   // L'objectif de la semaine : toutes les séances renfo et cardio, et la mobilité
   // jusqu'à sa cible (la mobilité de tous les jours ne remplit pas l'objectif à elle seule).
   function compteObjectif(acts) {
@@ -1469,13 +1848,13 @@
   function xpCard() {
     var li = levelInfo(myXp()), wk = weekActs(), wxp = wk.reduce(function (a, x) { return a + x.xp; }, 0);
     var paid = wk.filter(function (a) { return a.xp > 0 && a.pillar !== "mobilite"; }).length;
-    return '<div class="card niveau-card">' +
+    return (S.p6missing ? '<div class="card niveau-card">' : '<button class="card niveau-card" data-action="goto" data-to="#/xp">') +
       '<div class="niveau-ligne"><div class="niveau-rond">' + li.level + '</div>' +
       '<div style="flex:1;min-width:0"><b class="niveau-titre">' + esc(titre(li.level)) + '</b>' +
       '<div class="jauge xp"><i style="width:' + Math.max(3, Math.round(100 * li.into / li.need)) + '%"></i></div>' +
       '<p class="muted" style="margin:4px 0 0">' + li.into + ' / ' + li.need + ' XP pour le niveau ' + (li.level + 1) + '</p></div></div>' +
       '<p style="margin:10px 0 0"><b>Cette semaine :</b> ' + wk.length + ' séance' + (wk.length > 1 ? "s" : "") + ' · ' + wxp + ' XP' +
-      (paid >= exig().parSemaine ? ' <span class="tag">Plafond renfo/cardio atteint</span>' : "") + '</p></div>';
+      (paid >= exig().parSemaine ? ' <span class="tag">Plafond renfo/cardio atteint</span>' : "") + '</p>' + (S.p6missing ? '</div>' : '<span class="lien voir">Voir mes XP et mes badges</span></button>');
   }
 
   // L'objectif de la semaine (fixé par l'exigence du coach) + les 3 jauges
@@ -1502,7 +1881,7 @@
     if (isVrac()) {
       return '<h1>Séance</h1>' +
         '<div class="card bleu-clair tilt-l"><span class="tag bleu">Mode en vrac</span><h2 style="margin-top:10px">On met tout en pause.</h2>' +
-        '<p>Aucun point perdu. Ton coach voit juste « indispo ».</p><p style="margin:0"><b>Prends soin de toi.</b></p></div>' +
+        '<p>Aucun point perdu. L\'équipe voit « en vrac », jamais la raison.</p><p style="margin:0"><b>Prends soin de toi.</b></p></div>' +
         '<button class="btn" data-action="vracOff">Je suis de retour</button>' + xpCard();
     }
     var s = suggestion(), lv = myLevel(), d = S.draft;
@@ -1619,7 +1998,7 @@
       '<button class="lien" style="align-self:flex-start;padding-left:0" data-action="vracCancel">← Retour</button>' +
       '<h1>Tu es en vrac ?</h1>' +
       '<div class="card bleu-clair"><p>Fatigue, douleur, maladie, blessure : on met tes séances en pause.</p>' +
-      '<ul class="liste"><li>Aucun point perdu.</li><li>Ton coach voit seulement « indispo ».</li><li>Rien n\'est montré à l\'équipe.</li></ul>' +
+      '<ul class="liste"><li>Aucun point perdu.</li><li>Toute l\'équipe voit que tu es « en vrac », jamais pourquoi.</li><li>Ton duel en cours s\'arrête, sans vainqueur.</li></ul>' +
       '<p class="muted" style="margin:8px 0 0">Une douleur qui dure ? Va voir un médecin.</p></div>' +
       '<div class="spacer"></div>' +
       '<button class="btn bleu" data-action="vracOn">Oui, pause</button>' +
@@ -2001,7 +2380,7 @@
     },
 
     // --- Séances et XP (palier 2) ---
-    back: function () { if (history.length > 1) history.back(); else location.hash = "#/seances"; },
+    back: function (el) { if (history.length > 1) history.back(); else location.hash = el.dataset.to || "#/seances"; },
     filtre: function (el) { S.draft.filtre = el.dataset.v; render(); },
     flemme: function () { S.draft.flemme = !S.draft.flemme; render(); },
     report: function () {
@@ -2148,6 +2527,36 @@
           .then(ok).then(function () { var y = window.scrollY; return reload().then(function () { window.scrollTo(0, y); }); });
       });
     },
+    // --- Version 6.1 : la présence ---
+    repondrePresence: function (el) {
+      var day = el.dataset.day, rep = el.dataset.v;
+      return busy(el, function () {
+        return sb.rpc("answer_presence", { p_team: S.team.id, p_day: day, p_reponse: rep }).then(ok).then(loadPresence).then(function () {
+          // Blessé : on propose « en vrac », sans jamais l'imposer
+          S.draft.proposeVrac = rep === "blesse" && !isVrac() ? day : null;
+          toast(rep === "oui" ? "C'est noté, à " + (day === todayKey() ? "tout à l'heure" : JOURS[weekday(jourDe(day))].toLowerCase()) + " !" : rep === "blesse" ? "C'est noté. Bien vu de venir quand même." : "C'est noté. On fera sans toi.");
+          surPlace();
+        });
+      });
+    },
+    passerVrac: function () { S.draft.proposeVrac = null; surPlace(); },
+    marquerVenu: function (el) {
+      return busy(el, function () {
+        return sb.rpc("set_venu", { p_team: S.team.id, p_user: el.dataset.user, p_day: el.dataset.day, p_venu: el.dataset.v === "1" })
+          .then(ok).then(loadPresence).then(surPlace);
+      });
+    },
+    ouvrirRdv: function (el) { S.draft.rdv = S.draft.rdv === el.dataset.day ? null : el.dataset.day; surPlace(); },
+    annulerRdv: function (el) {
+      var oui = el.dataset.v === "1", day = el.dataset.day;
+      if (oui && !confirm("Annuler ce rendez-vous ?")) return;
+      return busy(el, function () {
+        return sb.rpc("set_rdv_annule", { p_team: S.team.id, p_from: day, p_to: day, p_annule: oui }).then(ok).then(loadPresence).then(function () {
+          S.draft.rdv = null; toast(oui ? "Annulé. Aucun rappel ne partira." : "C'est remis au programme.");
+          if (location.hash.indexOf("#/presence/") === 0) location.hash = "#/coach/presence"; else surPlace();
+        });
+      });
+    },
     // --- Palier 5 : le fil et les défis ---
     ouvrirReagir: function (el) {
       var id = Number(el.dataset.id);
@@ -2169,6 +2578,33 @@
     },
     filPlus: function (el) {
       return busy(el, function () { S.filMax += 20; return loadGroupe().then(surPlace); });
+    },
+    // --- Palier 6 : badges et duels ---
+    voirBadge: function (el) { S.draft.badge = S.draft.badge === el.dataset.code ? null : el.dataset.code; surPlace(); },
+    choisirDuel: function () { S.draft.duel = true; render(); window.scrollTo(0, 0); },
+    duelRetour: function () { S.draft.duel = null; render(); },
+    lancerDuel: function (el) {
+      var uid = el.dataset.user;
+      if (!confirm("Défier " + pseudoDe(uid) + " jusqu'à dimanche soir ? C'est ton seul duel à lancer cette semaine.")) return;
+      return busy(el, function () {
+        return sb.rpc("launch_duel", { p_team: S.team.id, p_opponent: uid }).then(ok).then(function () {
+          S.draft.duel = null; toast("Défi envoyé à " + pseudoDe(uid) + ". Prépare les mouchoirs.");
+          if (location.hash !== "#/defis") location.hash = "#/defis";
+          return rafraichir().then(function () { render(); });
+        }).catch(function (e) { return rafraichir().then(function () { render(); toast(errMsg(e), true); }); });
+      });
+    },
+    repondreDuel: function (el) {
+      var oui = !!el.dataset.ok;
+      return busy(el, function () {
+        return sb.rpc("answer_duel", { p_duel: el.dataset.id, p_ok: oui }).then(ok).then(function () {
+          toast(oui ? "Duel accepté. Au charbon !" : "C'est noté, pas de duel.");
+        }, function (e) { toast(errMsg(e), true); }).then(rafraichir).then(surPlace);
+      });
+    },
+    retirerDuel: function (el) {
+      if (!confirm("Retirer l'invitation ?")) return;
+      return busy(el, function () { return sb.rpc("leave_duel", { p_duel: el.dataset.id }).then(ok).then(function () { toast("Invitation retirée."); }, function (e) { toast(errMsg(e), true); }).then(rafraichir).then(surPlace); });
     },
     choisirDefi: function (el) {
       var m = modeleDefi(el.dataset.k), fin = dimanches()[0];
@@ -2236,6 +2672,24 @@
 
   // Formulaires (quand on appuie sur le bouton principal d'un écran de saisie)
   var FORMS = {
+    // Version 6.1 : les heures habituelles et les résumés (coach)
+    rdvReglages: function (f) {
+      var h = {}; ((S.cfg && S.cfg.training_days) || []).forEach(function (j) { if (f["t" + j].value) h[j] = f["t" + j].value; });
+      return sb.rpc("set_rdv_reglages", { p_team: S.team.id, p_entrainement: h, p_match: f.match.value || null, p_resume_entrainement: f.re.value || "12:00", p_resume_match: f.rm.value || "20:00" })
+        .then(ok).then(loadPresence).then(function () { toast("C'est réglé."); surPlace(); });
+    },
+    rdvHeure: function (f) {
+      return sb.rpc("set_rdv_heure", { p_team: S.team.id, p_day: f.dataset.day, p_heure: f.heure.value || null })
+        .then(ok).then(loadPresence).then(function () { S.draft.rdv = null; toast("Heure enregistrée."); surPlace(); });
+    },
+    rdvVacances: function (f) {
+      var du = f.du.value, au = f.au.value;
+      if (!du || !au || au < du) { toast("Choisis deux dates, dans l'ordre.", true); return; }
+      if (!confirm("Annuler tous les entraînements et matchs du " + jourLong(du) + " au " + jourLong(au) + " ?")) return;
+      return sb.rpc("set_rdv_annule", { p_team: S.team.id, p_from: du, p_to: au, p_annule: true }).then(ok).then(function (n) {
+        return loadPresence().then(function () { toast(n ? pluriel(n, "date") + " annulée" + (n > 1 ? "s" : "") + "." : "Rien à annuler entre ces deux dates."); surPlace(); });
+      });
+    },
     signup: function (f) {
       var email = f.email.value.trim(), pw = f.password.value;
       if (!email || pw.length < 6) { toast("Email + mot de passe (6 min).", true); return; }
@@ -2391,17 +2845,29 @@
   // Redessine sans bouger la page
   function surPlace() { var y = window.scrollY; render(); window.scrollTo(0, y); }
 
-  // Quand on revient sur l'appli, le fil et le défi se remettent à jour tout seuls
-  var dernierRetour = Date.now();
-  document.addEventListener("visibilitychange", function () {
-    function calme() {
-      return S.ready && S.user && S.team && !S.error && !S.p2missing && !S.run && !S.result && !pendingStep() && !S.draft.defi && !S.draft.reagir && !S.draft.vrac && !S.draft.pending &&
-        /^#\/(vestiaire|defis|classement)?$/.test(location.hash || "#/");
-    }
-    if (document.visibilityState !== "visible" || Date.now() - dernierRetour < 30000 || !calme()) return;
-    dernierRetour = Date.now();
-    Promise.all([loadGroupe(), S.p4missing ? null : loadNotifs()]).then(function () { if (calme()) surPlace(); }).catch(function () {});
-  });
+  // Palier 6 : l'accueil, les défis et le classement se remettent à jour tout seuls,
+  // toutes les 30 secondes quand l'appli est ouverte, et dès qu'on y revient.
+  // Rien ne bouge à l'écran s'il n'y a rien de nouveau.
+  var RAFRAICHIR = 30000, dernierTour = Date.now(), enCours = false;
+  function calme() {
+    return S.ready && S.user && S.team && !S.error && !S.p2missing && !S.run && !S.result && !pendingStep() &&
+      !S.draft.defi && !S.draft.duel && !S.draft.reagir && !S.draft.vrac && !S.draft.pending && !S.reagitEnCours && !app.querySelector("button[disabled]") &&
+      /^#\/(vestiaire|defis|classement|presence|presence\/[0-9-]+)?$/.test(location.hash || "#/");
+  }
+  function rafraichir() {
+    dernierTour = Date.now();
+    return Promise.all([loadGroupe(), S.p6missing ? null : loadPalier6(), S.presMissing ? null : loadPresence(), S.p4missing ? null : loadNotifs(), loadNiveaux()]);
+  }
+  function photo() { return JSON.stringify([S.groupe, S.fil, S.reacts, S.duels, S.bonus, S.levels, S.presence, nonLues()]); }
+  function tour() {
+    if (enCours || document.visibilityState !== "visible" || Date.now() - dernierTour < RAFRAICHIR - 1000 || !calme()) return;
+    var avant = photo(), qui = S.user.id;
+    enCours = true;
+    rafraichir().then(function () { if (S.user && S.user.id === qui && calme() && photo() !== avant) surPlace(); })
+      .catch(function () {}).then(function () { enCours = false; });
+  }
+  setInterval(tour, RAFRAICHIR);
+  document.addEventListener("visibilitychange", tour);
 
   function render() {
     var hash = location.hash || "#/";
@@ -2432,6 +2898,8 @@
       else if (S.draft.pending) html = S.draft.pending.fatigue ? screenFatigue() : screenCheckin();
       else if (hash === "#/coach" && S.role === "coach") { html = screenCoach(); accent = "var(--bleu)"; }
       else if (hash === "#/coach/matchs" && S.role === "coach" && !S.p4missing) { html = screenCalendrier(); accent = "var(--jaune)"; }
+      else if (hash === "#/coach/presence" && S.role === "coach" && S.presence) { html = screenPresenceCoach(); accent = "var(--bleu)"; }
+      else if (hash === "#/coach/rdv" && S.role === "coach" && S.presence) { html = screenRdv(); accent = "var(--jaune)"; }
       else if (hash === "#/coach/reglages" && S.role === "coach" && !S.p2missing) { html = screenReglages(false); accent = "var(--jaune)"; }
       else if (hash.indexOf("#/coach/joueur/") === 0 && S.role === "coach" && !S.p2missing) { html = screenFiche(hash.slice(15)); accent = "var(--bleu)"; }
       else if (hash === "#/moi/profil") html = screenProfile(true);
@@ -2445,6 +2913,10 @@
           else if (hash === "#/seance/libre") { tabId = "seance"; body = screenLibre(); }
           else if (hash.indexOf("#/seance/") === 0) { tabId = "seance"; body = screenDetail(decodeURIComponent(hash.slice(9))); }
           else if (hash === "#/classement" && !S.p5missing) { tabId = "vestiaire"; body = screenClassement(); }
+          else if (hash === "#/presence" && S.presence) { tabId = "vestiaire"; body = screenPresence(); }
+          else if (hash.indexOf("#/presence/") === 0 && S.presence) { tabId = "vestiaire"; body = screenRdvDetail(hash.slice(11)); }
+          else if (hash === "#/xp" && !S.p6missing) { tabId = "moi"; body = screenXp(); }
+          else if (hash.indexOf("#/joueur/") === 0 && !S.p6missing) { tabId = "vestiaire"; body = screenJoueur(hash.slice(9)); }
           else if (hash === "#/moi/historique") { tabId = "moi"; body = screenHistorique(); }
           else if (hash === "#/moi/notifs" && !S.p4missing) { tabId = "moi"; body = screenReglagesNotifs(); }
           else if (hash === "#/notifs" && !S.p4missing) { tabId = "moi"; body = screenCloche(); ouvrirCloche(); }
