@@ -19,6 +19,7 @@ C'est un **site web qui s'installe sur l'écran d'accueil** (une "PWA"), sans é
 | `js/config.js` | Adresses Supabase et OneSignal | Changer de base ou de compte |
 | `js/app.js` | Tout le fonctionnement : écrans, boutons, règles | Ajouter un écran, changer un texte |
 | `js/seances.js` | Les 21 séances, les 41 exercices (consignes + petits bonshommes) | Ajouter ou modifier une séance |
+| `js/defis.js` | Les réactions du fil et les modèles de défis d'équipe | Ajouter une réaction, un défi, changer un objectif |
 | `js/avatars.js` | Les têtes drôles (teint, coupes, couleurs, barbes et moustaches, expressions, fonds) | Ajouter une coupe, retoucher un dessin |
 | `img/` | Les logos TAC et Tous au charbon (dessins SVG) | Nouveau logo |
 | `css/style.css` | Couleurs, typo, formes | Changer le look (couleurs en haut du fichier) |
@@ -30,6 +31,7 @@ C'est un **site web qui s'installe sur l'écran d'accueil** (une "PWA"), sans é
 | `supabase/palier2.sql` | Séances faites, XP, forme du jour, « en vrac » | Changer le barème XP |
 | `supabase/palier3.sql` | Notes privées du coach, XP de la mobilité | Changer les XP de la mobilité |
 | `supabase/palier4.sql` | Notifications, calendrier des matchs | Changer les textes des notifs (fonction `tac_textes`) ou leurs heures |
+| `supabase/palier5.sql` | Fil du vestiaire, réactions, classement, défis d'équipe | Ajouter une réaction (fonction `tac_reaction`) |
 | `GUIDE-INSTALLATION.md` | Mise en ligne pas à pas | — |
 
 ## Les têtes (avatars)
@@ -85,13 +87,17 @@ Attention aux apostrophes : dans un texte entouré de `'...'`, écris `\'` (exem
 | `checkins` | Forme du jour (fatigue 1 à 5) | Soi + le coach |
 | `member_status` | Mode « en vrac » (indispo), sans raison | Soi + le coach |
 
-Les coéquipiers ne voient que le **niveau XP** des autres (fonction `team_levels`), jamais le détail des séances, la forme ou le statut « en vrac ».
+| `feed_events` | Le fil : nom de la séance, durée, XP, niveaux, arrivées, défis | L'équipe |
+| `feed_reactions` | Les réactions du fil | L'équipe |
+| `team_challenges` | Les défis d'équipe | L'équipe |
+
+Les coéquipiers voient le **niveau XP** des autres et, depuis le palier 5, le **nom, la durée et les XP** de leurs séances dans le fil. Jamais le ressenti, la forme ou le statut « en vrac ».
 
 La sécurité est assurée **dans la base** par des règles (RLS) : même quelqu'un qui bricole l'appli ne peut pas lire les données d'une autre équipe. La clé écrite dans `js/config.js` est publique par conception.
 
 **Ne jamais** mettre dans ce dépôt la clé `secret` / `service_role` de Supabase ni le mot de passe de la base : le dépôt est public.
 
-Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (liste en tête de `supabase/palier1.sql`). Chaque palier a son fichier SQL, à lancer dans l'ordre (palier1, puis palier2, puis palier3, puis palier4...).
+Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (liste en tête de `supabase/palier1.sql`). Chaque palier a son fichier SQL, à lancer dans l'ordre (palier1, puis palier2, puis palier3, puis palier4, puis palier5...).
 
 ## La mobilité (version 3.0)
 
@@ -111,6 +117,14 @@ Les paliers suivants ajoutent des tables rattachées à `team_id` + `user_id` (l
 - Les textes sont dans la fonction `tac_textes` de `supabase/palier4.sql` : une ligne de plus dans une liste = un texte de plus. `{p}` = le surnom.
 - Calendrier des matchs : table `team_match_weeks` (une ligne par semaine). Ordre de priorité : calendrier, puis jour habituel.
 - Pour tout couper : `select cron.unschedule('tac-notifs');`.
+
+## La vie de groupe (palier 5)
+
+- **Fil du vestiaire** : la table `feed_events` se remplit toute seule (déclencheurs `tac_feed_activity` et `tac_feed_member`). Une séance effacée disparaît du fil.
+- **Réactions** : un emoji et une phrase toute prête au maximum par personne et par nouvelle, pas de commentaire libre. Pour en ajouter une : `REACTIONS` dans `js/defis.js` **et** la fonction `tac_reaction` de `supabase/palier5.sql`, avec le même code. L'auteur voit les réactions dans la cloche, sans sonnerie.
+- **Classement** : XP depuis lundi 0 h (fonction `tac_classement`). À égalité : le plus de séances, puis le premier arrivé. Le premier de la semaine finie porte la couronne 👑 jusqu'au lundi suivant.
+- **Défi d'équipe** : un seul à la fois, lancé par un coach. Modèles dans `DEFIS` (`js/defis.js`). Limites par joueur et par jour : 2 séances, 120 minutes, 30 km (fonction `tac_challenge_parts`). Le défi ne donne pas d'XP en plus.
+- Toutes les 15 minutes, `tac_groupe_tick()` annonce le TAC de la semaine et clôt les défis finis. Pour couper : `select cron.unschedule('tac-groupe');`.
 
 ## Le tableau de bord du coach (palier 3)
 
