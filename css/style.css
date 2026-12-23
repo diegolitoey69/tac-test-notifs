@@ -819,3 +819,7 @@ button.salut { cursor: pointer; }
 .schema text { font: 800 15px var(--texte); text-anchor: middle; }
 .schema ul { margin: 0; padding-left: 20px; }
 .schema li + li { margin-top: 5px; }
+
+/* Version 8.0 : le choix « Les mecs / Les filles » dans le créateur de tête */
+.opts.genre { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; overflow: visible; margin-bottom: 14px; }
+.opts.genre button { display: flex; align-items: center; justify-content: center; gap: 10px; }
