@@ -137,10 +137,170 @@
     manbun: "palmier", boucles: "afro", afro: "afro", twists: "palmier", castle: "dreads", tresses: "iroquois", hightop: "hightop" };
   var BARBES_11 = { b0: "rien", b1: "guidon", b2: "pointu", b3: "biker", b4: "viking" };
 
+  // =====================================================================
+  // VERSION FEMMES : visage ovale, ses coupes, ses couleurs, ses accessoires.
+  // Le code commence par "f" au lieu de "p" :
+  //   peau-coupe-couleur-accessoire-expression-fond, ex. "f3-choucroute-violet-etoiles-e5-bleu"
+  // =====================================================================
+  var F_COULEURS = {}, F_COULEURS_NOMS = {}, kc;
+  for (kc in COULEURS) { F_COULEURS[kc] = COULEURS[kc]; F_COULEURS_NOMS[kc] = COULEURS_NOMS[kc]; }
+  F_COULEURS.violet = "#9B5CFF"; F_COULEURS_NOMS.violet = "Violet";
+  F_COULEURS.turquoise = "#2ED9D0"; F_COULEURS_NOMS.turquoise = "Turquoise";
+  F_COULEURS.cerise = "#E0264F"; F_COULEURS_NOMS.cerise = "Rouge cerise";
+  F_COULEURS_NOMS.gris = "Gris assumé";
+  var F_EXPRESSIONS = { e1: "Sourire", e2: "Grand sourire", e3: "Sûre d'elle", e4: "Concentrée", e5: "Clin d'œil", e6: "Tire la langue" };
+
+  // Frange / raie : la masse de cheveux posée sur le haut du front
+  function calotte(c) { return path("M28 50 Q27 25 50 25 Q73 25 72 50 Q69 39 50 37 Q31 39 28 50 Z", c, 3.5); }
+  function raie(c) { return path("M27 53 Q24 24 50 24 Q76 24 73 53 Q70 41 50 34 Q30 41 27 53 Z", c, 3.5); }
+
+  var F_COUPES = {
+    choucroute: { nom: "Choucroute", over: function (c) {
+      return path("M28 50 Q20 34 27 20 Q32 7 50 7 Q68 7 73 20 Q80 34 72 50 Q68 39 50 38 Q32 39 28 50 Z", c, 3.5) +
+             line("M28 27 Q48 34 71 22 M33 16 Q50 22 66 13", INK, 2.5);
+    } },
+    chignon: { nom: "Chignon géant", over: function (c) {
+      return '<circle cx="50" cy="16" r="12.5" fill="' + c + '"' + sw(3.5) + '/>' + line("M43 17 Q45 9 53 11 Q59 15 53 20", INK, 2.5) + calotte(c);
+    } },
+    macarons: { nom: "Macarons", over: function (c) {
+      return '<circle cx="27" cy="26" r="11" fill="' + c + '"' + sw(3.5) + '/><circle cx="73" cy="26" r="11" fill="' + c + '"' + sw(3.5) + '/>' +
+             line("M23 27 Q24 21 29 23 Q31 27 27 28 M77 27 Q76 21 71 23 Q69 27 73 28", INK, 2.2) + raie(c);
+    } },
+    couettes: { nom: "Couettes ressort", back: function (c) {
+      return cloud([[21, 40], [15, 49], [21, 58], [14, 67], [20, 76]], 7.5, c) + cloud([[79, 40], [85, 49], [79, 58], [86, 67], [80, 76]], 7.5, c);
+    }, over: function (c) { return raie(c) + '<circle cx="26" cy="38" r="3.6" fill="#FF6B2C"' + sw(2.5) + '/><circle cx="74" cy="38" r="3.6" fill="#FF6B2C"' + sw(2.5) + '/>'; } },
+    fifi: { nom: "Tresses à l'horizontale", back: function (c) {
+      return cloud([[25, 47], [18, 43], [12, 38]], 5.5, c) + cloud([[75, 47], [82, 43], [88, 38]], 5.5, c) +
+             path("M10 35 L5 27 L14 30 Z", c, 3) + path("M90 35 L95 27 L86 30 Z", c, 3);
+    }, over: raie },
+    fusee: { nom: "Queue fusée", back: function (c) {
+      return path("M57 27 Q62 6 80 8 Q93 12 90 34 Q88 52 93 66 Q80 62 77 46 Q74 30 62 32 Z", c, 3.5) + line("M72 17 Q84 18 82 38", INK, 2.5);
+    }, over: function (c) { return calotte(c) + path("M55 21 L65 26 L61 33 L52 28 Z", "#FFFFFF", 3); } },
+    carre: { nom: "Carré à frange", back: function (c) {
+      return path("M24 74 Q17 22 50 21 Q83 22 76 74 Z", c, 3.5);
+    }, over: function (c) { return path("M27 56 L27 46 Q27 21 50 21 Q73 21 73 46 L73 56 L69 43 L31 43 Z", c, 3.5); } },
+    sirene: { nom: "Sirène", back: function (c) {
+      return path("M50 20 Q20 20 21 46 Q12 56 20 66 Q10 76 18 88 Q28 96 36 88 L64 88 Q72 96 82 88 Q90 76 80 66 Q88 56 79 46 Q80 20 50 20 Z", c, 3.5);
+    }, over: raie },
+    boucles: { nom: "Nuage de boucles", back: function (c) {
+      return cloud([[50, 17], [36, 18], [64, 18], [25, 27], [75, 27], [19, 40], [81, 40], [17, 54], [83, 54], [21, 67], [79, 67], [42, 26], [58, 26]], 10.5, c);
+    }, over: function (c) { return cloud([[34, 37], [42, 32], [50, 31], [58, 32], [66, 37]], 6, c); } },
+    perles: { nom: "Tresses à perles", back: function (c) {
+      var a = "", x = [21, 28, 72, 79], i;
+      for (i = 0; i < 4; i++) a += loc("M" + (x[i] < 50 ? 34 : 66) + " 32 Q" + x[i] + " 40 " + x[i] + " 80", c, 5);
+      for (i = 0; i < 4; i++) a += '<circle cx="' + x[i] + '" cy="82" r="4.4" fill="' + ["#FFD23F", "#FF5FA2", "#3DDC84", "#FFFFFF"][i] + '"' + sw(2.5) + '/>';
+      return a;
+    }, over: function (c) { return raie(c) + line("M42 27 L38 37 M50 25 V34 M58 27 L62 37", INK, 2.2, ' stroke-opacity="0.6"'); } },
+    reveil: { nom: "Réveil difficile", back: function (c) {
+      return path("M26 66 L15 70 L20 58 L8 54 L19 46 L9 34 L22 35 L19 20 L32 25 L36 10 L45 20 L54 7 L59 20 L72 11 L71 25 L85 21 L79 35 L92 38 L81 47 L91 57 L80 59 L84 71 L74 66 Z", c, 3.5);
+    }, over: function (c) { return path("M28 49 Q27 27 50 26 Q73 27 72 49 L65 39 L60 45 L52 37 L45 45 L39 38 Z", c, 3.5); } },
+    garconne: { nom: "Courte en bataille", over: function (c) {
+      return path("M28 54 Q21 34 33 24 L30 15 L41 20 L46 11 L52 19 L62 13 L63 22 L74 22 L71 31 Q76 40 72 54 L68 43 Q56 45 44 36 Q36 43 32 43 Z", c, 3.5);
+    } },
+    crete: { nom: "Crête punk", under: function (c) { return onHead('<path d="M18 46 Q50 34 82 46 V0 H18 Z" fill="' + c + '" fill-opacity="0.35"/>'); }, over: function (c) {
+      return path("M41 38 L31 20 L41 23 L40 8 L49 17 L58 5 L59 19 L71 14 L62 27 L66 32 L57 38 Q49 34 41 38 Z", c, 3.5);
+    } },
+    zero: { nom: "Boule à zéro", over: function () { return line("M37 38 Q41 33 47 32", "#fff", 3, ' stroke-opacity="0.75"'); } },
+    foulard: { nom: "Foulard", back: function (c) {
+      return path("M50 19 Q21 20 22 54 Q22 78 34 88 L30 98 H72 L68 88 Q78 78 78 54 Q79 20 50 19 Z", c, 3.5);
+    }, over: function (c) {
+      return '<path fill-rule="evenodd" d="M50 19 Q21 20 22 54 Q22 82 50 88 Q78 82 78 54 Q79 20 50 19 Z M50 35 Q68 35 68 55 Q68 76 50 78 Q32 76 32 55 Q32 35 50 35 Z" fill="' + c + '"' + sw(3.5) + '/>' +
+             line("M36 86 Q56 88 72 74", INK, 2.5);
+    } }
+  };
+
+  var F_ACCESSOIRES = {
+    rien: { nom: "Rien", dessin: function () { return ""; } },
+    rousseur: { nom: "Taches de rousseur", dessin: function () {
+      var pts = [[36, 61], [40, 63], [37, 65], [64, 61], [60, 63], [63, 65]], a = "";
+      for (var i = 0; i < 6; i++) a += '<circle cx="' + pts[i][0] + '" cy="' + pts[i][1] + '" r="1.3" fill="#8A3F1C"/>';
+      return a;
+    } },
+    creoles: { nom: "Créoles géantes", dessin: function () {
+      return '<circle cx="25" cy="71" r="8.5" fill="none"' + sw(6.5) + '/><circle cx="75" cy="71" r="8.5" fill="none"' + sw(6.5) + '/>' +
+             '<circle cx="25" cy="71" r="8.5" fill="none" stroke="#FFD23F" stroke-width="3"/><circle cx="75" cy="71" r="8.5" fill="none" stroke="#FFD23F" stroke-width="3"/>';
+    } },
+    levres: { nom: "Rouge qui claque", sansBouche: true, dessin: function () {
+      return path("M40 66 Q45 60 50 63.5 Q55 60 60 66 Q56 73 50 73 Q44 73 40 66 Z", "#E0264F", 3) + line("M43 66.5 Q50 68.5 57 66.5", INK, 2);
+    } },
+    rondes: { nom: "Lunettes de mamie", dessin: function () {
+      return '<circle cx="41" cy="54" r="8.5" fill="#fff" fill-opacity="0.15"' + sw(3.2) + '/><circle cx="59" cy="54" r="8.5" fill="#fff" fill-opacity="0.15"' + sw(3.2) + '/>' + line("M49.5 53 H50.5", INK, 3);
+    } },
+    etoiles: { nom: "Lunettes de star", sansYeux: true, dessin: function () {
+      function et(x) { var d = "", i, r, a; for (i = 0; i < 10; i++) { r = i % 2 ? 5 : 11; a = -Math.PI / 2 + i * Math.PI / 5; d += (i ? "L" : "M") + (x + r * Math.cos(a)).toFixed(1) + " " + (54 + r * Math.sin(a)).toFixed(1); } return d + "Z"; }
+      return path(et(39.5), "#FF5FA2", 3) + path(et(60.5), "#FF5FA2", 3) + line("M47 53 H53", INK, 3);
+    } },
+    bandeau: { nom: "Bandeau de sport", dessus: true, dessin: function () {
+      return path("M27.5 46 Q50 34 72.5 46 L73 38 Q50 26 27 38 Z", "#FFFFFF", 3) + line("M29 42 Q50 30 71 42", "#E0264F", 2.5);
+    } },
+    guerriere: { nom: "Peinture de guerre", dessin: function () {
+      return line("M33.5 61 L41 63 M34.5 65.5 L41 67 M66.5 61 L59 63 M65.5 65.5 L59 67", INK, 4.6) + line("M33.5 61 L41 63 M34.5 65.5 L41 67 M66.5 61 L59 63 M65.5 65.5 L59 67", "#3DDC84", 2.4);
+    } },
+    bulle: { nom: "Bulle de chewing-gum", sansBouche: true, dessin: function () {
+      return '<circle cx="50" cy="71" r="10.5" fill="#FF8CC0"' + sw(3.2) + '/>' + line("M45 68 Q46 65 49 64.5", "#fff", 2.5);
+    } },
+    concombre: { nom: "Masque concombre", sansYeux: true, dessin: function () {
+      function r(x) { return '<circle cx="' + x + '" cy="54" r="8" fill="#BDEB8B" stroke="' + INK + '" stroke-width="3"/><circle cx="' + x + '" cy="54" r="5.6" fill="none" stroke="#4FA83D" stroke-width="1.6"/>' + line("M" + (x - 2) + " 53 V54 M" + (x + 2) + " 53 V54 M" + x + " 56.5 V57", "#4FA83D", 1.8); }
+      return r(40.5) + r(59.5);
+    } },
+    moustache: { nom: "Fausse moustache", dessin: function () {
+      return line("M66 63 L80 84", INK, 5) + line("M66 63 L80 84", "#FFD23F", 2.2) +
+             path("M50 61 Q43 56 36 60.5 Q31 62 31 57 Q28 63 33 65.5 Q42 67.5 50 63.5 Q58 67.5 67 65.5 Q72 63 69 57 Q69 62 64 60.5 Q57 56 50 61 Z", INK, 1.5);
+    } }
+  };
+  var F_ACC_NOMS = {}; for (var ka in F_ACCESSOIRES) F_ACC_NOMS[ka] = F_ACCESSOIRES[ka].nom;
+  var F_DEFAUT = { peau: "f1", coupe: "chignon", couleur: "brun", barbe: "rien", expr: "e1", fond: "orange" };
+  var F_PEAUX = { f1: PEAUX.p1, f2: PEAUX.p2, f3: PEAUX.p3, f4: PEAUX.p4 };
+  var F_PEAUX_NOMS = { f1: PEAUX_NOMS.p1, f2: PEAUX_NOMS.p2, f3: PEAUX_NOMS.p3, f4: PEAUX_NOMS.p4 };
+
+  function visageFemme(o, hair) {
+    var skin = F_PEAUX[o.peau], cp = F_COUPES[o.coupe], ac = F_ACCESSOIRES[o.barbe], e = o.expr;
+    var b = cp.back ? cp.back(hair) : "";
+    b += '<ellipse cx="50" cy="54.5" rx="21" ry="26" fill="' + skin + '"/>';
+    if (cp.under) b += cp.under(hair);
+    b += '<ellipse cx="50" cy="54.5" rx="21" ry="26" fill="none"' + sw(4) + '/>';
+    b += onHead('<circle cx="35" cy="63" r="4" fill="#FF5F6D" fill-opacity="0.35"/><circle cx="65" cy="63" r="4" fill="#FF5F6D" fill-opacity="0.35"/>'); // joues
+    b += e === "e4" ? line("M37 46.5 L45 48 M55 48 L63 46.5", INK, 3) : line("M37 47 Q41 44 45 46 M55 46 Q59 44 63 47", INK, 3);
+    if (!ac.sansYeux) {
+      b += '<circle cx="42" cy="54" r="3.3" fill="' + INK + '"/>' + line("M39.5 52 L36 50.5 M39 54.5 L35.5 54.5", INK, 2);
+      b += e === "e5" ? line("M54.5 55 Q58.5 51.5 62.5 55", INK, 3.2) :
+        '<circle cx="58" cy="54" r="3.3" fill="' + INK + '"/>' + line("M60.5 52 L64 50.5 M61 54.5 L64.5 54.5", INK, 2);
+    }
+    if (!ac.sansBouche) {
+      if (e === "e2") b += '<path d="M41 64.5 H59 Q57 73 50 73 Q43 73 41 64.5 Z" fill="#fff"' + sw(3.2) + '/>';
+      else if (e === "e3") b += line("M43 67 Q52 71 58 64", INK, 3.6);
+      else if (e === "e4") b += line("M44 67.5 H56", INK, 3.6);
+      else if (e === "e6") b += path("M47 68 H57 V72 Q57 77 52 77 Q47 77 47 72 Z", "#FF5F8A", 2.8) + line("M41 66 Q50 71 59 66", INK, 3.6);
+      else b += line("M42 65.5 Q50 72 58 65.5", INK, 3.6);
+    }
+    if (!ac.dessus) b += ac.dessin();
+    if (cp.over) b += cp.over(hair);
+    if (ac.dessus) b += ac.dessin();
+    return b;
+  }
+
+  // Les réglages proposés à l'écran selon la forme du visage
+  function jeu(femme) {
+    return femme ? { PEAUX: F_PEAUX, PEAUX_NOMS: F_PEAUX_NOMS, COUPES: F_COUPES, COULEURS: F_COULEURS, COULEURS_NOMS: F_COULEURS_NOMS, BARBES: F_ACC_NOMS, EXPRESSIONS: F_EXPRESSIONS, DEFAUT: F_DEFAUT }
+                 : { PEAUX: PEAUX, PEAUX_NOMS: PEAUX_NOMS, COUPES: COUPES, COULEURS: COULEURS, COULEURS_NOMS: COULEURS_NOMS, BARBES: BARBES, EXPRESSIONS: EXPRESSIONS, DEFAUT: DEFAUT };
+  }
+  function estFemme(c) { return /^f[1-4]-/.test(String(c || "")); }
+
   // ---- lire / écrire le code ----
   var DEFAUT = { peau: "p1", coupe: "pics", couleur: "brun", barbe: "rien", expr: "e1", fond: "orange" };
   function parse(code) {
     var o = {}, k;
+    if (estFemme(code)) {
+      var j = jeu(true), q = String(code).split("-");
+      for (k in F_DEFAUT) o[k] = F_DEFAUT[k];
+      if (j.PEAUX[q[0]]) o.peau = q[0];
+      if (j.COUPES[q[1]]) o.coupe = q[1];
+      if (j.COULEURS[q[2]]) o.couleur = q[2];
+      if (j.BARBES[q[3]]) o.barbe = q[3];
+      if (j.EXPRESSIONS[q[4]]) o.expr = q[4];
+      if (FONDS[q[5]]) o.fond = q[5];
+      return o;
+    }
     for (k in DEFAUT) o[k] = DEFAUT[k];
     if (TRES_ANCIENS[code]) code = TRES_ANCIENS[code];
     var p = String(code || "").split("-");
@@ -155,7 +315,9 @@
   }
   function code(o) { return [o.peau, o.coupe, o.couleur, o.barbe, o.expr, o.fond].join("-"); }
   function pick(obj) { var k = Object.keys(obj); return k[Math.floor(Math.random() * k.length)]; }
-  function random() { // une tête au hasard, pour démarrer
+  function random(femme) { // une tête au hasard, pour démarrer
+    if (femme) return code({ peau: pick(F_PEAUX), coupe: pick(F_COUPES), couleur: pick(F_COULEURS),
+                  barbe: Math.random() < 0.35 ? "rien" : pick(F_ACCESSOIRES), expr: pick(F_EXPRESSIONS), fond: pick(FONDS) });
     return code({ peau: pick(PEAUX), coupe: pick(COUPES), couleur: pick(COULEURS),
                   barbe: Math.random() < 0.4 ? "rien" : pick(PILOS), expr: pick(EXPRESSIONS), fond: pick(FONDS) });
   }
@@ -164,29 +326,33 @@
   var uid = 0;
   function svg(c, size) {
     var o = typeof c === "string" ? parse(c) : c;
-    var skin = PEAUX[o.peau], hair = COULEURS[o.couleur], cp = COUPES[o.coupe], pil = PILOS[o.barbe];
+    var femme = !!F_PEAUX[o.peau];
+    var skin = PEAUX[o.peau], hair = (femme ? F_COULEURS : COULEURS)[o.couleur], cp = COUPES[o.coupe], pil = PILOS[o.barbe];
     var poils = o.couleur === "blond" ? "#D9AE3A" : hair;
     var id = "t" + (uid++);
     var s = '<svg class="avatar-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="' + (size || 56) + '" height="' + (size || 56) + '" role="img" aria-label="Avatar">' +
       '<defs><clipPath id="cadre' + id + '"><rect x="3" y="3" width="94" height="94" rx="18"/></clipPath>' +
-      '<clipPath id="tete' + id + '"><circle cx="50" cy="54" r="24"/></clipPath></defs>' +
+      '<clipPath id="tete' + id + '">' + (femme ? '<ellipse cx="50" cy="54.5" rx="21" ry="26"/>' : '<circle cx="50" cy="54" r="24"/>') + '</clipPath></defs>' +
       '<g clip-path="url(#cadre' + id + ')"><rect width="100" height="100" fill="' + FONDS[o.fond] + '"/>';
     var body = "";
-    if (cp.back) body += cp.back(hair);
-    body += '<circle cx="50" cy="54" r="24" fill="' + skin + '"/>';
-    if (cp.under) body += cp.under(hair);
-    body += '<circle cx="50" cy="54" r="24" fill="none"' + sw(4) + '/>';
-    body += line("M35.5 46.5 L45 45.5 M55 45.5 L64.5 46.5", INK, 4); // sourcils
-    body += '<circle cx="41" cy="53" r="3.4" fill="' + INK + '"/><circle cx="59" cy="53" r="3.4" fill="' + INK + '"/>';
-    body += bouche(o.expr, pil);
-    body += pil.dessin(poils);
-    if (cp.over) body += cp.over(hair);
+    if (femme) body = visageFemme(o, hair);
+    else {
+      if (cp.back) body += cp.back(hair);
+      body += '<circle cx="50" cy="54" r="24" fill="' + skin + '"/>';
+      if (cp.under) body += cp.under(hair);
+      body += '<circle cx="50" cy="54" r="24" fill="none"' + sw(4) + '/>';
+      body += line("M35.5 46.5 L45 45.5 M55 45.5 L64.5 46.5", INK, 4); // sourcils
+      body += '<circle cx="41" cy="53" r="3.4" fill="' + INK + '"/><circle cx="59" cy="53" r="3.4" fill="' + INK + '"/>';
+      body += bouche(o.expr, pil);
+      body += pil.dessin(poils);
+      if (cp.over) body += cp.over(hair);
+    }
     s += body.replace(/url\(#tete\)/g, "url(#tete" + id + ")");
     s += '</g><rect x="3" y="3" width="94" height="94" rx="18" fill="none"' + sw(5) + '/></svg>';
     return s;
   }
 
-  var api = { svg: svg, parse: parse, code: code, random: random, PEAUX: PEAUX, PEAUX_NOMS: PEAUX_NOMS, COULEURS: COULEURS, COULEURS_NOMS: COULEURS_NOMS,
+  var api = { svg: svg, jeu: jeu, estFemme: estFemme, parse: parse, code: code, random: random, PEAUX: PEAUX, PEAUX_NOMS: PEAUX_NOMS, COULEURS: COULEURS, COULEURS_NOMS: COULEURS_NOMS,
               FONDS: FONDS, BARBES: BARBES, EXPRESSIONS: EXPRESSIONS, COUPES: COUPES, DEFAUT: DEFAUT };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else window.TAC_AVATARS = api;
 })();

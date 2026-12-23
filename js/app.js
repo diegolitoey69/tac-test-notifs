@@ -2,6 +2,8 @@
    TAC (Tous au Charbon) : le cerveau de l'appli, PALIER 1 (le socle)
    Version 1.1 : nouveau logo + têtes personnalisables
    Version 1.2 : têtes drôles, surnom + prénom, coach adjoint (code coach)
+   VERSION 8.0 : l'équipe femmes (teams.sport = "forme") : têtes femmes, cheffe d'équipe,
+                 sans présences, bilans, trêve ni espace coach (textes : js/femmes.js)
    PALIER 7    : bilans, objectifs et mode trêve (tout est dans js/bilans.js)
    VERSION 6.5 : écran Séance, petits boutons « flemme » et « en vrac »
    VERSION 6.4 : espace coach plus clair, l'enseigne de l'équipe, réglages à part
@@ -43,6 +45,8 @@
   var GR = window.TAC_GROUPE;
   var BA = window.TAC_BADGES;
   var P7 = null;                    // palier 7 : les écrans de js/bilans.js (branchés tout en bas)
+  var P7plein = null, P7vide = null; // l'équipe femmes utilise la version vide (ni bilan, ni trêve)
+  var FE = window.TAC_FEMMES || { TEXTES: [], TITRES: null, EXIGENCES: null };   // version 8.0 : l'équipe femmes
   var app = document.getElementById("app");
 
   // Le "client Supabase" : le téléphone qui appelle la base de données
@@ -125,6 +129,30 @@
       (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
   }
 
+  // --- Version 8.0 : l'équipe femmes ---
+  // forme() est vrai seulement dans une équipe femmes. Partout ailleurs, l'appli ne change pas.
+  function forme() { return !!(S.team && S.team.sport === "forme"); }
+  function futureFemme() { return !S.team && (store.get("intent") === "cheffe" || store.get("femmes") === "1"); }
+  // Met un texte au féminin (liste dans js/femmes.js)
+  function passe(t) { FE.TEXTES.forEach(function (x) { t = t.replace(x[0], x[1]); }); return t; }
+  function fem(t) {
+    if (!forme() || !t) return t;
+    // Les surnoms et le nom de l'équipe ne sont jamais modifiés
+    var garde = [];
+    S.members.forEach(function (m) { garde.push(m.profile.pseudo, m.profile.first_name); });
+    garde.push(S.team.name);
+    garde = garde.filter(function (n) { return n && passe(n) !== n; });
+    garde.forEach(function (n, i) { t = t.split(n).join("\u0001" + i + "\u0002"); });
+    t = passe(t);
+    garde.forEach(function (n, i) { t = t.split("\u0001" + i + "\u0002").join(n); });
+    return t;
+  }
+  function feminiser(boite) {
+    if (!forme()) return;
+    var w = document.createTreeWalker(boite, NodeFilter.SHOW_TEXT), n;
+    while ((n = w.nextNode())) { var t = fem(n.nodeValue); if (t !== n.nodeValue) n.nodeValue = t; }
+  }
+
   // Petit message en bas de l'écran
   var toastTimer;
   function toast(msg, isError, ms) {
@@ -132,7 +160,7 @@
     if (old) old.remove();
     var t = document.createElement("div");
     t.className = "toast" + (isError ? " erreur" : "");
-    t.textContent = msg;
+    t.textContent = fem(msg);
     document.body.appendChild(t);
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.remove(); }, ms || 3200);
@@ -147,6 +175,8 @@
     if (/Password should be at least/i.test(m)) return "Mot de passe : 6 caractères minimum.";
     if (/valid email|invalid format|Unable to validate email/i.test(m)) return "Cet email ne marche pas.";
     if (/rate limit|too many/i.test(m)) return "Trop d'essais. Attends quelques minutes.";
+    if (/create_team_femmes/.test(m)) return "Pas encore branché : lance d'abord palier8.sql dans Supabase.";
+    if (/profiles_avatar_check/.test(m)) return "Cette tête arrive bientôt. Prends-en une autre.";
     if (/CODE_INCONNU/.test(m)) return "Code inconnu. Vérifie avec ton coach.";
     if (/RDV_COMMENCE/.test(m)) return "C'est commencé, les réponses sont fermées.";
     if (/RDV_INTROUVABLE/.test(m)) return "Ce rendez-vous n'est plus au programme.";
@@ -265,6 +295,7 @@
       S.team = m ? m.teams : null;
       S.role = m ? m.role : null;
       S.isAdmin = !!(S.team && S.team.created_by === uid);
+      P7 = forme() ? P7vide : P7plein;
       return S.team ? loadTeam() : null;
     });
   }
@@ -280,7 +311,7 @@
           // le coach reçoit les niveaux de tous ; un joueur ne reçoit que le sien (règles RLS)
           sb.from("member_private").select("*").eq("team_id", tid)
         ];
-        if (S.role === "coach") asks.push(sb.from("health_data").select("*").in("user_id", ids));
+        if (S.role === "coach" && !forme()) asks.push(sb.from("health_data").select("*").in("user_id", ids));
         else asks.push(null);
         // le code coach : seul le coach principal le reçoit (règles RLS)
         if (S.isAdmin) asks.push(sb.from("team_secrets").select("coach_code").eq("team_id", tid).maybeSingle());
@@ -326,7 +357,7 @@
       S.checkins = {};
       (ok(r[3]) || []).forEach(function (x) { S.checkins[x.user_id] = x; });
       S.cfg = ok(r[4]);
-      return Promise.all([loadPalier4(), loadGroupe(), loadPalier6(), loadPresence(), P7.charger(), S.role === "coach" ? loadCoach() : null]);
+      return Promise.all([loadPalier4(), loadGroupe(), loadPalier6(), loadPresence(), P7.charger(), S.role === "coach" ? (forme() ? loadCouleur() : loadCoach()) : null]);
     });
   }
 
@@ -379,6 +410,7 @@
   }
   // Version 6.1 : les rendez-vous des 4 semaines à venir et les réponses de chacun
   function loadPresence() {
+    if (forme()) { S.presMissing = true; return null; }      // pas de présences dans l'équipe femmes
     return sb.rpc("team_presence", { p_team: S.team.id }).then(function (res) {
       if (res.error) { if (!S.presence) S.presMissing = true; return; }
       S.presMissing = false; S.presence = res.data;
@@ -420,6 +452,11 @@
       if (n && navigator.setAppBadge) navigator.setAppBadge(n).catch(function () {});
       else if (!n && navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {});
     } catch (e) {}
+  }
+
+  // Équipe femmes : la cheffe n'a que la couleur de l'enseigne à charger
+  function loadCouleur() {
+    return sb.from("teams").select("couleur").eq("id", S.team.id).maybeSingle().then(function (r) { S.couleur = r.error || !r.data ? null : r.data.couleur; });
   }
 
   // Palier 3 : ce que le coach charge en plus pour son tableau de bord
@@ -513,6 +550,7 @@
      5. ÉCRANS : ACCUEIL, CONNEXION, INSCRIPTION
      ========================================================= */
   function progress(n, total) {
+    if (forme() || futureFemme()) total = 3;                 // pas de taille / poids dans l'équipe femmes
     var h = '<div class="etapes" aria-label="Étape ' + n + ' sur ' + total + '">';
     for (var i = 1; i <= total; i++) h += '<span class="' + (i <= n ? "ok" : "") + '"></span>';
     return h + "</div>";
@@ -560,6 +598,7 @@
       (code ? '<div class="card jaune tilt-l center"><p><b>Code reçu</b></p><div class="gros-code">' + esc(code) + '</div></div>' : "") +
       '<button class="btn" data-action="start" data-intent="joueur">' + (code ? "Rejoindre l'équipe" : "J'ai un code d'équipe") + '</button>' +
       '<button class="btn secondaire" data-action="start" data-intent="coach">Je suis coach</button>' +
+      '<button class="lien" data-action="start" data-intent="cheffe">Créer une équipe femmes</button>' +
       '<button class="lien" data-action="goto" data-to="#/connexion">Déjà un compte ? Connexion</button>' +
       '</div>';
   }
@@ -608,20 +647,25 @@
         return opt(k, v, names[v] || v, '<i style="background:' + colors[v] + '"></i><span>' + esc(names[v] || v) + '</span>');
       }).join("") + '</div>';
     }
-    return '<div class="apercu-tete">' + AV.svg(cur, 132) +
+    var fille = AV.estFemme(S.draft.avatar), J = AV.jeu(fille);
+    // Le choix « les mecs / les filles » : à l'inscription (on ne connaît pas encore l'équipe) et dans l'équipe femmes
+    var choix = !S.team || forme() ? '<div class="opts genre">' + [["", "Les mecs", "p2-banane-brun-guidon-e1-bleu"], ["1", "Les filles", "f2-macarons-rose-rien-e5-jaune"]].map(function (g) {
+      return '<button type="button" class="' + (!!g[0] === fille ? "on" : "") + '" aria-pressed="' + (!!g[0] === fille) + '" data-action="avatarGenre" data-v="' + g[0] + '">' + AV.svg(g[2], 48) + '<span>' + g[1] + '</span></button>';
+    }).join("") + '</div>' : "";
+    return choix + '<div class="apercu-tete">' + AV.svg(cur, 132) +
         '<button type="button" class="btn secondaire petit" data-action="avatarRandom">🎲 Au hasard</button></div>' +
-      '<p class="reglage">Teint</p>' + swatches("peau", AV.PEAUX, AV.PEAUX_NOMS) +
-      '<p class="reglage">Coupe</p>' + heads("coupe", AV.COUPES, function (v) { return AV.COUPES[v].nom; }) +
-      '<p class="reglage">Couleur des cheveux</p>' + swatches("couleur", AV.COULEURS, AV.COULEURS_NOMS) +
-      '<p class="reglage">Barbe et moustache</p>' + heads("barbe", AV.BARBES, function (v) { return AV.BARBES[v]; }) +
-      '<p class="reglage">Expression</p>' + heads("expr", AV.EXPRESSIONS, function (v) { return AV.EXPRESSIONS[v]; }) +
+      '<p class="reglage">Teint</p>' + swatches("peau", J.PEAUX, J.PEAUX_NOMS) +
+      '<p class="reglage">Coupe</p>' + heads("coupe", J.COUPES, function (v) { return J.COUPES[v].nom; }) +
+      '<p class="reglage">' + (cur.coupe === "foulard" ? "Couleur du foulard" : "Couleur des cheveux") + '</p>' + swatches("couleur", J.COULEURS, J.COULEURS_NOMS) +
+      '<p class="reglage">' + (fille ? "Accessoire" : "Barbe et moustache") + '</p>' + heads("barbe", J.BARBES, function (v) { return J.BARBES[v]; }) +
+      '<p class="reglage">Expression</p>' + heads("expr", J.EXPRESSIONS, function (v) { return J.EXPRESSIONS[v]; }) +
       '<p class="reglage">Fond</p>' + swatches("fond", AV.FONDS, { orange: "Orange", bleu: "Bleu", jaune: "Jaune" });
   }
 
   // Étape : pseudo + tête (sert aussi pour modifier son profil)
   function screenProfile(edit) {
     var d = S.draft;
-    if (d.avatar === undefined) d.avatar = S.profile ? AV.code(AV.parse(S.profile.avatar)) : AV.random();
+    if (d.avatar === undefined) d.avatar = S.profile ? AV.code(AV.parse(S.profile.avatar)) : AV.random(futureFemme());
     return '<div class="screen">' +
       (edit ? '<button class="lien" style="align-self:flex-start;padding-left:0" data-action="goto" data-to="#/moi">← Retour</button>' : progress(1, 4)) +
       '<h1>' + (edit ? "Mon profil" : "Qui es-tu ?") + '</h1>' +
@@ -638,6 +682,14 @@
   // Étape : créer (coach) ou rejoindre (joueur) une équipe
   function screenTeam() {
     var coach = store.get("intent") === "coach";
+    if (store.get("intent") === "cheffe") {
+      return '<div class="screen">' + progress(2, 3) +
+        '<h1>Crée ton équipe</h1><p class="muted">Tu en seras la cheffe : tu invites les copines et tu lances les défis.</p>' +
+        '<form class="choix" data-form="createTeam" novalidate>' +
+        '<label class="champ">Nom de l\'équipe<input class="input" name="team" maxlength="40" placeholder="Ex : Les Charbonneuses" required></label>' +
+        '<button class="btn" type="submit">Créer l\'équipe femmes</button></form>' +
+        '<button class="lien" data-action="setIntent" data-intent="joueur">J\'ai plutôt un code d\'équipe</button></div>';
+    }
     if (coach) {
       return '<div class="screen">' + progress(2, 4) +
         '<h1>Crée ton équipe</h1>' +
@@ -665,8 +717,8 @@
   }
 
   function inviteText() {
-    var url = location.origin + location.pathname + "?code=" + S.team.invite_code;
-    return "🏀 Tous au charbon !\nRejoins « " + S.team.name + " » sur l'appli TAC.\n\n" +
+    var url = location.origin + location.pathname + "?code=" + S.team.invite_code + (forme() ? "&equipe=femmes" : "");
+    return (forme() ? "🔥" : "🏀") + " Tous au charbon !\nRejoins « " + S.team.name + " » sur l'appli TAC.\n\n" +
       "1. Ouvre ce lien avec Safari (ou Chrome) : " + url + "\n" +
       "2. Partager ⬆︎ puis « Sur l'écran d'accueil ».\n" +
       "3. Ouvre TAC depuis l'icône.\n" +
@@ -770,7 +822,7 @@
     return '<header class="topbar">' + logoTac("mini") +
       '<div class="team">' + esc(S.team.name) + '</div>' +
       (S.p4missing ? "" : '<a class="cloche" href="#/notifs" aria-label="Notifications">🔔' + (nonLues() ? '<span class="pastille">' + Math.min(nonLues(), 99) + '</span>' : "") + '</a>') +
-      (S.role === "coach" ? '<button class="btn-coach" data-action="goto" data-to="#/coach">Espace coach</button>' : "") +
+      (S.role === "coach" ? '<button class="btn-coach" data-action="goto" data-to="#/coach">' + (forme() ? "Mon équipe" : "Espace coach") + '</button>' : "") +
       '</header>';
   }
 
@@ -786,6 +838,7 @@
   }
   function roleTag(m) {
     if (m.role !== "coach") return "";
+    if (forme()) return ' <span class="tag bleu">Cheffe</span>';
     return S.team && m.user_id === S.team.created_by ? ' <span class="tag bleu">Coach</span>' : ' <span class="tag bleu">Adjoint</span>';
   }
 
@@ -807,7 +860,7 @@
   function tabVestiaire() {
     var others = S.members.length - 1;
     return enteteAccueil() + P7.bande() + P7.carteDemande() + (S.p2missing ? p2MissingCard() : blocSeance()) + duelARepondre() + cartePresence() + P7.carteAccueil(exig()) +
-      (S.role === "coach" && others < 3 ? '<button class="btn petit jaune" data-action="goto" data-to="#/coach/inviter">Inviter mes joueurs</button>' : "") +
+      (S.role === "coach" && others < 3 ? '<button class="btn petit jaune" data-action="goto" data-to="#/coach' + (forme() ? "" : "/inviter") + '">' + (forme() ? "Inviter les copines" : "Inviter mes joueurs") + '</button>' : "") +
       (S.p2missing || S.p5missing ? carteEquipe() : blocEquipe() + leFil());
   }
 
@@ -1034,7 +1087,7 @@
       }).join("") + '</div>' : '<p style="margin:0">Pas encore. Le premier tombe un lundi.</p>') + '</div>' +
       (p && p.duels ? '<div class="card"><h3>Ses duels</h3><p style="margin:0"><b>' + pluriel(p.victoires, "victoire") + '</b> sur ' + pluriel(p.duels, "duel") + '</p></div>' : "") +
       (uid === S.user.id ? "" : peutLancer() && !dejaDefie(uid) ? '<button class="btn" data-action="lancerDuel" data-user="' + uid + '">🤧 Le défier en duel</button>' : "") +
-      (S.role === "coach" ? '<button class="btn secondaire petit" data-action="goto" data-to="#/coach/joueur/' + uid + '">Ouvrir sa fiche coach</button>' : "");
+      (S.role === "coach" && !forme() ? '<button class="btn secondaire petit" data-action="goto" data-to="#/coach/joueur/' + uid + '">Ouvrir sa fiche coach</button>' : "");
   }
 
   /* ---------- Palier 6 : les duels « Je t'enrhume » ---------- */
@@ -1381,7 +1434,7 @@
     if (S.draft.defi && coach) return screenLancerDefi();
     if (S.draft.duel && peutLancer()) return screenChoisirDuel();
     return '<h1>Défis</h1>' + duelARepondre() +
-      (d ? carteDefi() + (coach && !d.done_at ? '<a class="btn whatsapp petit" href="https://wa.me/?text=' + encodeURIComponent(whatsappDefi(d)) + '" target="_blank" rel="noopener">Prévenir sur WhatsApp</a>' +
+      (d ? carteDefi() + (coach && !d.done_at ? '<a class="btn whatsapp petit" href="https://wa.me/?text=' + encodeURIComponent(fem(whatsappDefi(d))) + '" target="_blank" rel="noopener">Prévenir sur WhatsApp</a>' +
             '<button class="lien" data-action="annulerDefi">Annuler ce défi</button>' : "")
         : coach ? "" : '<div class="card accent tilt-r"><h3>Pas de défi en ce moment.</h3><p style="margin:0"><b>Le coach mijote un truc. Prépare tes excuses.</b></p></div>') +
       (S.p6missing ? bientot : blocDuels()) +
@@ -1418,7 +1471,7 @@
       (S.p2missing ? "" : '<button data-action="goto" data-to="#/moi/historique">Mes séances <span class="muted">· ' + S.acts.length + '</span></button>') +
       P7.boutonsMoi() +
       '<button data-action="goto" data-to="#/moi/profil">Modifier surnom, prénom et tête</button>' +
-      '<button data-action="goto" data-to="#/moi/sante">Taille et poids <span class="muted">' + (S.health && (S.health.height_cm || S.health.weight_kg) ? "· renseignés" : "· facultatif") + '</span></button>' +
+      (forme() ? "" : '<button data-action="goto" data-to="#/moi/sante">Taille et poids <span class="muted">' + (S.health && (S.health.height_cm || S.health.weight_kg) ? "· renseignés" : "· facultatif") + '</span></button>') +
       (S.p4missing ? '<button data-action="askNotif">Notifications <span class="muted">· ' + notifLine + '</span></button>'
         : '<button data-action="goto" data-to="#/moi/notifs">Mes notifications <span class="muted">· ' + notifLine + ' · ' + MODES_NOTIF[prefs().mode].court + '</span></button>') +
       '</div>' +
@@ -1517,13 +1570,13 @@
     var c = S.cfg || {}, d = S.draft;
     if (!d.reg) d.reg = { exigence: c.exigence || "tranquille", days: (c.training_days || [1, 3]).slice(), match: c.settings_at ? (c.match_day || null) : 6 };
     var r = d.reg;
-    return (onboarding ? "" : enteteCoach("Réglages de l'équipe", "#/coach/reglages")) + '<div class="screen">' +
+    return (onboarding ? "" : enteteCoach("Réglages de l'équipe", forme() ? "#/coach" : "#/coach/reglages")) + '<div class="screen">' +
       (onboarding ? progress(2, 4) : "") +
       '<h1>' + (onboarding ? "Ton équipe, ton rythme" : partie === "jours" ? "Les jours" : "Ton exigence") + '</h1>' +
       (partie === "jours" ? "" : (onboarding ? '<p class="reglage" style="margin-top:0">Ton exigence</p>' : "") +
       '<p class="muted" style="margin:-4px 0 0">Combien de séances tu demandes, en plus des entraînements et du match.</p>' +
       '<div class="choix">' + Object.keys(EXIGENCES).map(function (k) {
-        var e = EXIGENCES[k];
+        var e = exigences()[k];
         return '<button class="' + (r.exigence === k ? "on" : "") + '" data-action="regSet" data-k="exigence" data-v="' + k + '">' +
           '<b class="exig-nom">' + esc(e.nom) + '</b> <span class="muted">· ' + esc(e.pour) + '</span><br>' +
           '<span class="exig-detail">Objectif ' + e.objectif + ' séances par semaine. Les ' + e.parSemaine + ' premières rapportent des XP.</span></button>';
@@ -1710,6 +1763,33 @@
       dash + '<div class="card lignes">' + ligneCoach("⚙️", "Réglages de l'équipe", gris("Exigence, jours, invitations, coachs"), "#/coach/reglages") + '</div></div>';
   }
 
+  // Changer le nom et la couleur de l'équipe
+  function ligneNomEtCouleur() {
+    return '<button class="lg" data-action="renameTeam"><span class="e" aria-hidden="true">✏️</span><span class="lg-txt"><b>' + esc(S.team.name) + '</b>' + gris("Changer le nom") + '</span><span class="fleche" aria-hidden="true">›</span></button>' +
+        (S.couleur ? '<div class="lg"><span class="e" aria-hidden="true">🎨</span><span class="lg-txt"><b>Couleur</b></span><span class="couleurs">' + ["orange", "bleu", "jaune"].map(function (k) {
+          return '<button class="' + k + (S.couleur === k ? " on" : "") + '" aria-label="' + majuscule(k) + '" aria-pressed="' + (S.couleur === k) + '" data-action="couleurEquipe" data-v="' + k + '"></button>';
+        }).join("") + '</span></div>' : "");
+  }
+
+  // Version 8.0 : la page de la cheffe d'équipe. Le code, le défi, le rythme et l'équipe. C'est tout.
+  function screenCheffe() {
+    var d = S.groupe && S.groupe.defi, ouvert = S.draft.openMember;
+    return enteteCoach("Mon équipe", "#/vestiaire") + '<div class="screen coach">' + enseigne() +
+      '<h2 class="sect">Inviter les copines</h2>' + inviteCard() + '<button class="lien" data-action="newCode">Changer le code</button>' +
+      '<h2 class="sect">Lancer un truc</h2><div class="card lignes">' +
+        (S.p5missing ? "" : !d ? ligneCoach("📣", "Lancer un défi d'équipe", gris("Aucun en ce moment"), "#/defis")
+          : ligneCoach(d.done_at ? "🏆" : "📣", (d.done_at ? "Défi réussi : " + esc(d.title) : "Défi : " + totalDefi(d) + " / " + d.target + " " + esc(d.unite)), gris(d.done_at ? "Tu peux en lancer un autre" : majuscule(resteJours(d.ends_on))), "#/defis")) +
+        (S.p2missing ? "" : ligneCoach("🎯", "Rythme : " + esc(exigSaison().nom), gris(exigSaison().objectif + " séances par semaine"), "#/coach/exigence")) + '</div>' +
+      '<h2 class="sect">L\'équipe</h2><div class="card lignes">' + S.members.map(function (m) {
+        var moi = m.user_id === S.user.id, l = S.levels[m.user_id];
+        return '<button class="lg" data-action="' + (moi ? "goto" : "toggleMember") + '" data-user="' + m.user_id + '" data-to="#/xp">' + AV.svg(m.profile.avatar, 42) + '<span class="lg-txt">' + '<span>' + nom(m.profile) + '</span>' +
+            gris((m.role === "coach" ? "Cheffe d'équipe" : "Joueuse") + (l ? " · niveau " + l.level : "")) + '</span><span class="fleche" aria-hidden="true">›</span></button>' +
+          (ouvert === m.user_id && !moi ? '<div class="row" style="padding:0 0 12px">' + (S.p6missing ? "" : '<button class="btn secondaire petit" data-action="goto" data-to="#/joueur/' + m.user_id + '">Voir son profil</button>') +
+            (canRemove(m) ? '<button class="btn danger petit" data-action="removeMember" data-user="' + m.user_id + '">Retirer</button>' : "") + '</div>' : "");
+      }).join("") + '</div>' +
+      '<h2 class="sect">L\'enseigne</h2><div class="card lignes">' + ligneNomEtCouleur() + '</div></div>';
+  }
+
   // Les réglages : tout ce qu'on règle une fois, au même endroit
   function screenReglagesEquipe() {
     var c = S.cfg || {}, g = !S.presMissing && S.presence && S.presence.reglages, jours = c.training_days || [];
@@ -1724,10 +1804,7 @@
         ligneCoach("👋", "Inviter des joueurs", gris("Code " + esc(S.team.invite_code) + ", envoi WhatsApp"), "#/coach/inviter") +
         (S.isAdmin && S.coachCode ? ligneCoach("🧢", "Ajouter un coach", gris("Code à part, pour ton adjoint"), "#/coach/adjoint") : "") + '</div>' +
       '<h2 class="sect">L\'enseigne</h2>' + enseigne() + '<div class="card lignes">' +
-        '<button class="lg" data-action="renameTeam"><span class="e" aria-hidden="true">✏️</span><span class="lg-txt"><b>' + esc(S.team.name) + '</b>' + gris("Changer le nom") + '</span><span class="fleche" aria-hidden="true">›</span></button>' +
-        (S.couleur ? '<div class="lg"><span class="e" aria-hidden="true">🎨</span><span class="lg-txt"><b>Couleur</b></span><span class="couleurs">' + ["orange", "bleu", "jaune"].map(function (k) {
-          return '<button class="' + k + (S.couleur === k ? " on" : "") + '" aria-label="' + majuscule(k) + '" aria-pressed="' + (S.couleur === k) + '" data-action="couleurEquipe" data-v="' + k + '"></button>';
-        }).join("") + '</span></div>' : "") + '</div></div>';
+        ligneNomEtCouleur() + '</div></div>';
   }
 
   // Le calendrier des matchs : les 10 prochaines semaines, une fois pour toutes (palier 4)
@@ -1852,7 +1929,8 @@
     ambition:   { nom: "Ambition", pour: "Haut niveau régional, national", objectif: 5, parJour: 2, parSemaine: 6,
                   cibles: { renfo: 2, mobilite: 1, cardio: 2 } }
   };
-  function exigSaison() { return EXIGENCES[(S.cfg && S.cfg.exigence) || "tranquille"]; }
+  function exigences() { return forme() && FE.EXIGENCES ? FE.EXIGENCES : EXIGENCES; }
+  function exigSaison() { return exigences()[(S.cfg && S.cfg.exigence) || "tranquille"]; }
   // En trêve, le rythme change tout seul (js/bilans.js, RYTHME_TREVE)
   function exig() { return P7.rythme(exigSaison(), (S.cfg && S.cfg.exigence) || "tranquille") || exigSaison(); }
 
@@ -1861,7 +1939,7 @@
 
   // Titres de niveau (bibliothèque fixe, à changer librement)
   var TITRES = ["Recrue", "Banc de touche", "Rotation", "Sixième homme", "Titulaire", "Taulier", "Capitaine", "Légende du gymnase"];
-  function titre(level) { return TITRES[Math.min(level, TITRES.length) - 1]; }
+  function titre(level) { var t = forme() && FE.TITRES ? FE.TITRES : TITRES; return t[Math.min(level, t.length) - 1]; }
 
   var RESSENTIS = [[1, "😎", "Facile"], [2, "🙂", "Correct"], [3, "😤", "Ça pique"], [4, "🥵", "Dur"], [5, "💀", "J'ai cru mourir"]];
   var FORMES = [[1, "😎", "Frais comme un gardon"], [2, "🙂", "En forme"], [3, "😐", "Ça va"], [4, "🥱", "Fatigué"], [5, "🫠", "Cramé"]];
@@ -2127,7 +2205,7 @@
     return '<button class="lien" style="align-self:flex-start;padding-left:0" data-action="goto" data-to="#/seance">← Retour</button>' +
       '<h1>J\'ai fait autre chose</h1>' +
       '<form class="libre" data-form="libre" novalidate>' +
-      '<h3>Quoi ?</h3><div class="sports">' + LIBRES.map(function (x) {
+      '<h3>Quoi ?</h3><div class="sports">' + LIBRES.filter(function (x) { return !forme() || x[0] !== "Séance de tirs"; }).map(function (x) {
         return bouton("sport", x[0], sport === x[0], '<span aria-hidden="true">' + x[2] + '</span>' + esc(x[0]), "sport");
       }).join("") + '</div>' +
       (sport === "Autre" ? '<h3>Ça travaille surtout…</h3><div class="chips">' + ["cardio", "renfo", "mobilite"].map(function (p) {
@@ -2317,7 +2395,7 @@
     var r = S.run, st = r.steps[r.i];
     if (r.fini) {
       return '<div class="screen run fin">' +
-        '<div class="hero center" style="align-items:center"><div class="confetti" aria-hidden="true">🏀</div><h1>Séance terminée\u00a0!</h1>' +
+        '<div class="hero center" style="align-items:center"><div class="confetti" aria-hidden="true">' + (forme() ? "🎉" : "🏀") + '</div><h1>Séance terminée\u00a0!</h1>' +
         '<p class="muted">' + esc(r.seance.nom) + ' · ' + Math.max(1, Math.round(activeSec() / 60)) + ' min' + (r.kind === "courte" ? " · version courte" : "") + '</p></div>' +
         '<h2 class="center">C\'était comment ?</h2>' +
         '<div class="choix">' + RESSENTIS.map(function (x) {
@@ -2445,8 +2523,13 @@
       var box = document.getElementById("createur");
       if (box) box.innerHTML = builderHTML(); else render();
     },
+    avatarGenre: function (el) {
+      if (AV.estFemme(S.draft.avatar) === !!el.dataset.v) return;
+      S.draft.avatar = AV.random(!!el.dataset.v);
+      document.getElementById("createur").innerHTML = builderHTML();
+    },
     avatarRandom: function () {
-      S.draft.avatar = AV.random();
+      S.draft.avatar = AV.random(AV.estFemme(S.draft.avatar));
       var box = document.getElementById("createur");
       if (box) box.innerHTML = builderHTML(); else render();
     },
@@ -2697,7 +2780,7 @@
         return sb.rpc("set_team_settings", { p_team: S.team.id, p_exigence: r.exigence, p_training_days: r.days, p_match_day: r.match })
           .then(ok).then(function () {
             S.draft = {}; toast("C'est réglé.");
-            if (/^#\/coach\/(exigence|jours)$/.test(location.hash)) location.hash = "#/coach/reglages";
+            if (/^#\/coach\/(exigence|jours)$/.test(location.hash)) location.hash = forme() ? "#/coach" : "#/coach/reglages";
             return reload();
           });
       });
@@ -2816,7 +2899,7 @@
     lancerDefi: function (el) {
       var f = S.draft.defi, m = modeleDefi(f.key);
       return busy(el, function () {
-        return sb.rpc("launch_challenge", { p_team: S.team.id, p_key: m.key, p_title: m.nom, p_metric: m.metric, p_pillar: m.pilier, p_target: f.target, p_ends_on: f.fin })
+        return sb.rpc("launch_challenge", { p_team: S.team.id, p_key: m.key, p_title: fem(m.nom), p_metric: m.metric, p_pillar: m.pilier, p_target: f.target, p_ends_on: f.fin })
           .then(ok).then(function () { S.draft.defi = null; toast("Défi lancé. Tous au charbon !"); return reload(); });
       });
     },
@@ -2933,6 +3016,12 @@
     createTeam: function (f) {
       var team = f.team.value.trim();
       if (!team) { toast("Donne un nom à l'équipe.", true); return; }
+      if (store.get("intent") === "cheffe") {
+        return sb.rpc("create_team_femmes", { p_team_name: team.slice(0, 40) }).then(ok).then(function () {
+          store.del("intent"); store.del("femmes");
+          return loadAll().then(function () { S.draft = { justCreated: true }; render(); });
+        });
+      }
       return sb.rpc("create_team", { p_team_name: team.slice(0, 40), p_club_name: f.club.value.trim().slice(0, 60) || null })
         .then(ok).then(function () {
           S.draft = { justCreated: true };
@@ -2944,7 +3033,7 @@
       var code = f.code.value.replace(/\s/g, "").toUpperCase();
       if (code.length !== 6) { toast("Le code fait 6 caractères.", true); return; }
       return sb.rpc("join_team", { p_code: code }).then(ok).then(function (res) {
-        store.del("code"); store.del("intent");
+        store.del("code"); store.del("intent"); store.del("femmes");
         toast(res.role === "coach" ? "Bienvenue coach, chez " + res.team_name + " !" : "Bienvenue chez " + res.team_name + " !");
         return reload();
       });
@@ -3030,7 +3119,7 @@
     // Le coach principal règle exigence et calendrier une fois (palier 2)
     if (S.isAdmin && !S.p2missing && S.cfg && !S.cfg.settings_at) return "calendrier";
     if (!S.priv || !S.priv.level) return "niveau";
-    if (!S.health && !store.get("health." + S.user.id)) return "sante";
+    if (!forme() && !S.health && !store.get("health." + S.user.id)) return "sante";
     var ns = notifStatus();
     if (ns === "default" && !store.get("notifs." + S.user.id)) return "notifs";
     return null;
@@ -3092,6 +3181,7 @@
       else if (S.draft.vrac) { html = screenVrac(); accent = "var(--bleu)"; }
       else if (S.draft.pending) html = S.draft.pending.fatigue ? screenFatigue() : screenCheckin();
       else if ((p7 = !S.p2missing && P7.ecran(hash))) { html = p7.html; accent = p7.accent; }
+      else if (forme() && S.role === "coach" && /^#\/coach/.test(hash) && (hash !== "#/coach/exigence" || S.p2missing)) { html = screenCheffe(); accent = "var(--bleu)"; }
       else if (hash === "#/coach" && S.role === "coach") { html = screenCoach(); accent = "var(--bleu)"; }
       else if (hash === "#/coach/matchs" && S.role === "coach" && !S.p4missing) { html = screenCalendrier(); accent = "var(--jaune)"; }
       else if (hash === "#/coach/presence" && S.role === "coach" && S.presence) { html = screenPresenceCoach(); accent = "var(--bleu)"; }
@@ -3102,7 +3192,7 @@
       else if (hash === "#/coach/adjoint" && S.isAdmin && S.coachCode) { html = screenAdjoint(); accent = "var(--bleu)"; }
       else if (hash.indexOf("#/coach/joueur/") === 0 && S.role === "coach" && !S.p2missing) { html = screenFiche(hash.slice(15)); accent = "var(--bleu)"; }
       else if (hash === "#/moi/profil") html = screenProfile(true);
-      else if (hash === "#/moi/sante") { html = screenHealth(true); accent = "var(--jaune)"; }
+      else if (hash === "#/moi/sante" && !forme()) { html = screenHealth(true); accent = "var(--jaune)"; }
       else {
         var tabId = hash.replace("#/", "");
         var body = null;
@@ -3130,6 +3220,7 @@
     document.documentElement.style.setProperty("--accent", accent);
     document.documentElement.setAttribute("data-accent", accent.replace(/var\(--|\)/g, ""));
     app.innerHTML = html;
+    feminiser(app);
     window.scrollTo(0, 0);
     P7.apres();
     // Écran des XP : la barre se remplit sous les yeux
@@ -3150,6 +3241,7 @@
     if (code && /^[A-Za-z0-9]{6}$/.test(code)) {
       store.set("code", code.toUpperCase());
       store.set("intent", "joueur");
+      if (params.get("equipe") === "femmes") store.set("femmes", "1"); else store.del("femmes");   // propose les têtes femmes d'entrée
       history.replaceState(null, "", location.pathname + location.hash);
     }
   }
@@ -3165,10 +3257,11 @@
 
   // Palier 7 : on prête nos outils à js/bilans.js, qui rend ses écrans et ses boutons
   var vide = function () { return ""; }, rien = function () { return null; };
-  P7 = !window.TAC_PALIER7 ? {        // js/bilans.js oublié pendant la mise en ligne : l'appli marche quand même, sans le palier 7
+  P7vide = {        // équipe femmes, ou js/bilans.js oublié pendant la mise en ligne : l'appli marche sans le palier 7
     charger: rien, ecran: rien, apres: rien, rythme: rien, texteFil: rien, lienFil: rien, occupe: rien, filtrer: function (l) { return l; },
     bande: vide, carteDemande: vide, carteAccueil: vide, blocCoach: vide, fiche: vide, boutonsMoi: vide, badgesTreve: vide, ACTIONS: {}, FORMS: {}
-  } : window.TAC_PALIER7({
+  };
+  P7plein = !window.TAC_PALIER7 ? P7vide : window.TAC_PALIER7({
     S: S, sb: sb, app: app, store: store, AV: AV, SE: SE, BA: BA, esc: esc, ok: ok, busy: busy, toast: toast, errMsg: errMsg,
     render: render, surPlace: surPlace, reload: reload, logoTac: logoTac, pluriel: pluriel, majuscule: majuscule, jourLong: jourLong,
     dateKey: dateKey, addDays: addDays, weekStart: weekStart, weekday: weekday, todayKey: todayKey,
@@ -3176,6 +3269,7 @@
     matchDayOfWeek: matchDayOfWeek, estAnnule: estAnnule, exigSaison: exigSaison,
     ligneAccueil: ligneAccueil, ligneCoach: ligneCoach, gris: gris, vibre: vibre, garderEcran: garderEcranAllume, lacherEcran: lacherEcran
   });
+  P7 = P7plein;
   Object.keys(P7.ACTIONS).forEach(function (k) { ACTIONS[k] = P7.ACTIONS[k]; });
   Object.keys(P7.FORMS).forEach(function (k) { FORMS[k] = P7.FORMS[k]; });
 
