@@ -91,7 +91,7 @@ Dis-moi à chaque étape ce qui marche ou bloque, avec une capture d'écran si p
 - Nouveau logo TAC (icône de l'appli) et logo Tous au charbon sur l'accueil.
 - Niveau Reprise / Régulier / Confirmé via 4 questions, modifiable par le coach.
 - Taille et poids facultatifs, avec accord du joueur, visibles du coach seul, effaçables.
-- 4 onglets joueur (Vestiaire, Séance, Défis, Moi) + Espace coach.
+- 4 onglets joueur (Accueil, Séances, Équipe, Moi) + Espace coach.
 - Suppression de compte par le joueur lui-même.
 
 Les séances, les XP, les défis et le tableau de bord du coach arrivent aux paliers suivants.

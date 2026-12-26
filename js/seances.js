@@ -31,6 +31,7 @@
      Un bras ou une jambe = [angle du haut, angle du bas]
      (bras -> coude -> main ; cuisse -> genou -> pied).
      Options : air (saut, en pixels), bend (dos arrondi), deco (mur, chaise),
+     face (vu de face : deux yeux, et les deux jambes ont la même couleur),
      pieds ("plat" ou "pointe" : dessine les pieds).
      Le bonhomme est posé tout seul sur le sol.
      ========================================================= */
@@ -61,7 +62,7 @@
     var dy = SOL - 3 - maxY - (o.air || 0) - (o.pieds === "pointe" ? 9 : 0);
     function mv(q) { return [Math.round((q[0] + dx) * 10) / 10, Math.round((q[1] + dy) * 10) / 10]; }
     return { p: mv(p), n: mv(n), h: mv(h), e1: mv(e1), m1: mv(m1), e2: mv(e2), m2: mv(m2),
-             k1: mv(k1), f1: mv(f1), k2: mv(k2), f2: mv(f2), bend: o.bend || 0, pieds: o.pieds };
+             k1: mv(k1), f1: mv(f1), k2: mv(k2), f2: mv(f2), face: o.face, bend: o.bend || 0, pieds: o.pieds };
   }
 
   function line(a, b, c, cls) { return '<polyline class="' + cls + '" points="' + a.join(",") + " " + b.join(",") + " " + c.join(",") + '"/>'; }
@@ -78,9 +79,11 @@
       torso = '<polyline class="t" points="' + q.p.join(",") + " " + q.n.join(",") + '"/>';
     }
     var pieds = !q.pieds ? "" : '<polyline class="pres" points="' + q.f1.join(",") + " " + (q.f1[0] + (q.pieds === "plat" ? 10 : 7)) + "," + (SOL - 3) + '"/>';
-    return line(q.n, q.e2, q.m2, "loin") + line(q.p, q.k2, q.f2, "loin") +
+    var yeux = !q.face ? "" : '<path d="M' + (q.h[0] - 3) + ' ' + q.h[1] + 'h.01M' + (q.h[0] + 3) + ' ' + q.h[1] + 'h.01" stroke="#111" stroke-width="2.6" stroke-linecap="round"/>';
+    var loin = q.face ? "pres" : "loin";      // vu de face : les deux côtés sont à la même distance
+    return line(q.n, q.e2, q.m2, loin) + line(q.p, q.k2, q.f2, loin) +
       torso + line(q.p, q.k1, q.f1, "pres") + line(q.n, q.e1, q.m1, "pres") +
-      '<circle class="tete" cx="' + q.h[0] + '" cy="' + q.h[1] + '" r="7.5"/>' + pieds;
+      '<circle class="tete" cx="' + q.h[0] + '" cy="' + q.h[1] + '" r="7.5"/>' + pieds + yeux;
   }
 
   var DECOS = {
@@ -111,28 +114,30 @@
 
   /* Un exercice :
        nom       le titre
+       clair     (facultatif) le geste en une image, pour quelqu'un qui ne l'a jamais vu
        consignes les étapes, dans l'ordre : lues à l'arrêt, avant de commencer (2 ou 3)
        piege     LA faute à éviter (une seule)
        mots      2 ou 3 rappels très courts, affichés un par un en énorme pendant l'effort
        fois      (facultatif) le nombre conseillé, quand on compte au lieu de tenir
        simple    (facultatif) true = tout le monde connaît, 5 secondes suffisent pour se préparer
+       tenu      (facultatif) étirement immobile : l'exercice qui le remplace avant un entraînement
        signaux   (facultatif) mobilité cognitive : l'appli affiche un signal au hasard
        poses     1 ou 2 dessins : départ, puis arrivée */
   var EXERCICES = {
     // ---------- Cardio ----------
-    jumping_jacks: { nom: "Jumping jacks", consignes: ["Debout, pieds serrés, bras le long du corps.", "Saute en écartant les pieds, bras au-dessus de la tête.", "Saute encore pour revenir."],
+    jumping_jacks: { nom: "Jumping jacks", clair: "Des sauts en étoile : tu ouvres, tu refermes.", consignes: ["Debout, pieds serrés, bras le long du corps.", "Saute : écarte les pieds et monte les bras au-dessus de la tête.", "Saute encore pour revenir au départ, et enchaîne."],
       piege: "Ne retombe pas jambes raides.", mots: ["Écarte tout", "Atterris en douceur", "Garde le rythme"],
       poses: [[60, 54, 0, [160, 168], [200, 192], [176, 180], [184, 180]],
               [60, 54, 0, [45, 35], [315, 325], [158, 162], [202, 198], { air: 4 }]] },
-    montees_genoux: { nom: "Montées de genoux", consignes: ["Cours sur place.", "Monte chaque genou à hauteur de hanche.", "Les bras suivent, comme en course."],
+    montees_genoux: { nom: "Montées de genoux", consignes: ["Cours sur place.", "À chaque pas, monte le genou à hauteur de hanche.", "Les bras bougent aussi, comme quand tu cours."],
       piege: "Ne te penche pas en arrière.", mots: ["Genoux hauts", "Buste droit", "Bras actifs"],
       poses: [[60, 54, 0, [140, 60], [215, 160], [90, 180], [180, 180]],
               [60, 54, 0, [215, 160], [140, 60], [180, 180], [90, 180]]] },
-    talons_fesses: { nom: "Talons-fesses", consignes: ["Cours sur place.", "À chaque pas, le talon vient taper la fesse.", "Les genoux restent vers le bas."],
+    talons_fesses: { nom: "Talons-fesses", consignes: ["Cours sur place.", "À chaque pas, le talon vient taper la fesse.", "Le genou pointe vers le sol, il ne part pas devant."],
       piege: "Ne creuse pas le dos.", mots: ["Talons aux fesses", "Pieds légers", "Buste droit"],
       poses: [[60, 54, 5, [150, 60], [210, 160], [182, 300], [180, 180]],
               [60, 54, 5, [210, 160], [150, 60], [180, 180], [182, 300]]] },
-    pas_chasses: { nom: "Pas chassés défensifs", consignes: ["Fléchis les jambes, dos droit, bras ouverts.", "Glisse sur le côté, un pied chasse l'autre.", "Au bout de la pièce, repars dans l'autre sens."],
+    pas_chasses: { nom: "Pas chassés défensifs", clair: "Tu glisses de côté, comme quand tu défends.", consignes: ["Jambes pliées, dos droit, bras ouverts.", "Écarte un pied sur le côté, puis l'autre pied le rejoint.", "Au bout de la pièce, repars dans l'autre sens."],
       piege: "Ne croise jamais les pieds.", mots: ["Reste bas", "Glisse", "Bras ouverts"],
       poses: [[60, 54, 0, [110, 150], [250, 210], [148, 178], [212, 182], { dx: -6 }],
               [60, 54, 0, [110, 150], [250, 210], [160, 172], [200, 188], { dx: 6 }]] },
@@ -140,15 +145,15 @@
       piege: "Ne tape pas des talons.", mots: ["À fond", "Petits pas rapides", "Bras actifs"],
       poses: [[60, 54, 12, [130, 50], [220, 170], [110, 200], [200, 200]],
               [60, 54, 12, [220, 170], [130, 50], [200, 200], [110, 200]]] },
-    burpees: { nom: "Burpees", consignes: ["Pose les mains au sol, lance les pieds en arrière.", "Ramène les pieds près des mains.", "Saute, bras en l'air. Trop dur ? Marche au lieu de sauter."],
+    burpees: { nom: "Burpees", clair: "En bas, en haut : tu te couches presque, puis tu sautes.", consignes: ["Accroupis-toi, pose les mains au sol devant toi.", "Lance les pieds en arrière, corps droit comme pour une pompe.", "Ramène les pieds, lève-toi et saute. Trop dur ? Sans sauter."],
       piege: "Ne laisse pas ton dos se creuser en bas.", mots: ["Mains au sol", "Pieds en arrière", "Saute"],
       poses: [POMPE,
               [60, 54, 0, [30, 20], [330, 340], [180, 180], [182, 180], { air: 8 }]] },
-    squat_saute: { nom: "Squats sautés", consignes: ["Descends comme pour t'asseoir.", "Saute le plus haut possible.", "Atterris en douceur et enchaîne."],
-      piege: "Les genoux ne rentrent pas vers l'intérieur.", mots: ["Descends", "Explose", "Atterris en douceur"],
+    squat_saute: { nom: "Squats sautés", consignes: ["Pieds écartés comme les épaules. Descends comme pour t'asseoir.", "Saute le plus haut possible.", "Atterris en douceur, genoux pliés, et recommence."],
+      piege: "Tes genoux restent au-dessus de tes pieds, pas vers l'intérieur.", mots: ["Descends", "Explose", "Atterris en douceur"],
       poses: [[60, 54, 35, [120, 110], [125, 115], [95, 200], [100, 205]],
               [60, 54, 0, [30, 20], [330, 340], [180, 180], [182, 180], { air: 9 }]] },
-    mountain_climbers: { nom: "Mountain climbers", consignes: ["Position de pompe, bras tendus.", "Ramène un genou vers la poitrine.", "Change de jambe, vite, comme si tu courais."],
+    mountain_climbers: { nom: "Mountain climbers", clair: "Comme si tu courais, mais les mains au sol.", consignes: ["Mains au sol sous les épaules, bras tendus, corps droit.", "Ramène un genou vers la poitrine.", "Repose-le derrière pendant que l'autre vient. De plus en plus vite."],
       piege: "Ne lève pas les fesses.", mots: ["Genou à la poitrine", "Fesses basses", "Accélère"],
       poses: [[60, 54, 72, [180, 180], [182, 180], [140, 230], [240, 240]],
               [60, 54, 72, [180, 180], [182, 180], [240, 240], [140, 230]]] },
@@ -166,121 +171,131 @@
               [60, 54, 0, [195, 190], [165, 150], [200, 195], [160, 185]]] },
 
     // ---------- Renfo ----------
-    pompes: { nom: "Pompes", consignes: ["Mains sous les épaules, corps droit comme une planche.", "Descends la poitrine près du sol.", "Pousse pour remonter. Trop dur ? Genoux au sol."],
-      piege: "Ne laisse pas tomber le bassin.", mots: ["Corps droit", "Poitrine au sol", "Pousse"],
+    pompes: { nom: "Pompes", consignes: ["Mains au sol sous les épaules, corps droit de la tête aux talons.", "Plie les bras : la poitrine descend près du sol.", "Pousse pour remonter. Trop dur ? Pose les genoux."],
+      piege: "Ne laisse pas ton ventre tomber vers le sol.", mots: ["Corps droit", "Poitrine au sol", "Pousse"],
       poses: [POMPE,
               [60, 54, 82, [285, 165], [286, 166], [262, 262], [263, 263]]] },
-    pompes_genoux: { nom: "Pompes sur les genoux", consignes: ["Genoux au sol, mains sous les épaules.", "Descends la poitrine vers le sol.", "Pousse pour remonter."],
+    pompes_genoux: { nom: "Pompes sur les genoux", consignes: ["Genoux au sol, mains sous les épaules.", "Plie les bras : la poitrine descend vers le sol.", "Pousse pour remonter."],
       piege: "Ne laisse pas les fesses en arrière.", mots: ["Corps droit", "Poitrine au sol", "Pousse"],
       poses: [[60, 54, 54, [180, 180], [182, 180], [234, 335], [236, 337]],
               [60, 54, 79, [285, 165], [286, 166], [259, 330], [260, 332]]] },
-    squats: { nom: "Squats", consignes: ["Debout, pieds largeur d'épaules.", "Fesses en arrière, descends comme pour t'asseoir.", "Pousse dans les talons pour remonter."],
-      piege: "Les genoux ne rentrent pas vers l'intérieur.", mots: ["Fesses en arrière", "Dos droit", "Pousse dans les talons"],
+    squats: { nom: "Squats", clair: "Tu t'assois sur une chaise qui n'existe pas.", consignes: ["Debout, pieds écartés comme les épaules.", "Recule les fesses et descends, comme pour t'asseoir.", "Pousse dans les talons pour te relever."],
+      piege: "Tes genoux restent au-dessus de tes pieds, pas vers l'intérieur.", mots: ["Fesses en arrière", "Dos droit", "Pousse dans les talons"],
       poses: [[60, 54, 0, [90, 90], [92, 92], [180, 180], [182, 180]],
               [60, 54, 35, [95, 90], [97, 92], [95, 200], [100, 205]]] },
-    fentes: { nom: "Fentes", consignes: ["Fais un grand pas en avant.", "Descends droit, le genou arrière frôle le sol.", "Remonte et change de jambe."],
-      piege: "Le genou avant ne rentre pas vers l'intérieur.", mots: ["Grand pas", "Descends droit", "Change de jambe"],
+    fentes: { nom: "Fentes", consignes: ["Debout, fais un grand pas en avant.", "Plie les deux jambes : le genou arrière frôle le sol.", "Pousse sur le pied avant pour revenir, puis change de jambe."],
+      piege: "Le genou avant ne part pas vers l'intérieur.", mots: ["Grand pas", "Descends droit", "Change de jambe"],
       poses: [DEBOUT,
               [60, 54, 0, [165, 60], [195, 150], [92, 180], [188, 272]]] },
-    fentes_laterales: { nom: "Fentes latérales", consignes: ["Fais un grand pas sur le côté.", "Plie cette jambe, l'autre reste tendue.", "Reviens au centre et change de côté."],
-      piege: "Ne décolle pas le talon.", mots: ["Grand pas de côté", "Fesses en arrière", "Change de côté"],
-      poses: [[60, 54, 0, [170, 175], [190, 185], [176, 180], [184, 180]],
-              [60, 54, 20, [95, 90], [97, 92], [105, 180], [231, 231]]] },
-    planche: { nom: "Gainage planche", consignes: ["Sur les avant-bras, coudes sous les épaules.", "Corps bien droit, de la tête aux talons.", "Serre les fesses et le ventre, et tiens."],
-      piege: "Ne laisse pas tomber le bassin.", mots: ["Serre les fesses", "Respire", "Tiens bon"],
+    fentes_arriere: { nom: "Fentes arrière", consignes: ["Debout, fais un grand pas en arrière.", "Plie les deux jambes : le genou arrière frôle le sol.", "Pousse sur le pied avant pour revenir, puis change de jambe."],
+      piege: "Le genou avant ne part pas vers l'intérieur.", mots: ["Grand pas en arrière", "Descends lentement", "Change de jambe"],
+      poses: [DEBOUT,
+              [60, 54, 0, [165, 60], [195, 150], [92, 180], [188, 272]]] },
+    fentes_laterales: { nom: "Fentes latérales", consignes: ["Debout, fais un grand pas sur le côté.", "Plie cette jambe, fesses en arrière. L'autre reste tendue.", "Pousse pour revenir au centre, puis change de côté."],
+      piege: "Le talon de la jambe pliée reste au sol.", mots: ["Grand pas de côté", "Fesses en arrière", "Change de côté"],
+      poses: [[60, 54, 0, [140, 295], [220, 65], [176, 180], [184, 180], { face: true }],
+              [60, 54, 6, [140, 295], [220, 65], [100, 192], [243, 243], { face: true }]] },
+    planche: { nom: "Gainage planche", clair: "Tu ne bouges plus, le corps raide comme une planche.", consignes: ["En appui sur les avant-bras et la pointe des pieds.", "Coudes sous les épaules, corps droit de la tête aux talons.", "Serre les fesses et le ventre, respire, et tiens."],
+      piege: "Ne laisse pas ton ventre tomber vers le sol.", mots: ["Serre les fesses", "Respire", "Tiens bon"],
       poses: [[60, 54, 77, [180, 90], [182, 92], [257, 257], [258, 258]]] },
-    gainage_lateral: { nom: "Gainage latéral", consignes: ["Sur le côté, en appui sur un avant-bras.", "Monte les hanches, corps en ligne.", "Tiens."],
-      piege: "Ne laisse pas les hanches descendre.", mots: ["Hanches hautes", "Respire", "Tiens bon"],
+    gainage_lateral: { nom: "Gainage latéral", clair: "La planche, mais sur le côté.", consignes: ["Sur le côté, en appui sur un avant-bras, coude sous l'épaule.", "Décolle les hanches : le corps fait une ligne droite.", "Tiens. Trop dur ? Pose les genoux au sol."],
+      piege: "Ne laisse pas les hanches redescendre.", mots: ["Hanches hautes", "Respire", "Tiens bon"],
       poses: [[60, 54, 77, [180, 90], [20, 10], [257, 257], [259, 259]]] },
-    pont_fessier: { nom: "Pont fessier", consignes: ["Sur le dos, genoux pliés, pieds à plat.", "Monte le bassin en serrant les fesses.", "Redescends lentement."],
-      piege: "Ne creuse pas le bas du dos en haut.", mots: ["Monte le bassin", "Serre les fesses", "Descends lentement"],
+    pont_fessier: { nom: "Pont fessier", consignes: ["Sur le dos, genoux pliés, pieds à plat au sol.", "Serre les fesses et monte-les, jusqu'à avoir le corps droit.", "Redescends lentement."],
+      piege: "En haut, ce sont les fesses qui serrent, pas le dos qui se creuse.", mots: ["Monte les fesses", "Serre fort", "Descends lentement"],
       poses: [[60, 54, 270, [90, 90], [92, 92], [60, 160], [62, 162]],
               [60, 54, 252, [100, 92], [102, 94], [80, 175], [82, 177]]] },
-    superman: { nom: "Superman", consignes: ["À plat ventre, bras devant.", "Décolle les bras et les jambes, regarde le sol.", "Tiens 2 secondes, puis relâche."],
-      piege: "Ne casse pas la nuque en arrière.", mots: ["Décolle tout", "Regarde le sol", "Tiens 2 secondes"],
+    superman: { nom: "Superman", clair: "À plat ventre, comme Superman qui vole.", consignes: ["À plat ventre, bras tendus devant toi.", "Décolle les bras et les jambes en même temps, regarde le sol.", "Tiens 2 secondes, repose tout, recommence."],
+      piege: "Ne lève pas la tête pour regarder devant.", mots: ["Décolle tout", "Regarde le sol", "Tiens 2 secondes"],
       poses: [[60, 54, 90, [90, 90], [92, 92], [270, 270], [268, 268]],
               [60, 54, 78, [70, 70], [72, 72], [284, 284], [282, 282]]] },
-    chaise: { nom: "La chaise", consignes: ["Dos collé au mur.", "Descends jusqu'à avoir les cuisses à plat.", "Tiens, sans poser les mains sur les cuisses."],
-      piege: "Les genoux ne dépassent pas les pieds.", mots: ["Dos au mur", "Cuisses à plat", "Tiens bon"],
+    chaise: { nom: "La chaise", clair: "Tu es sur une chaise, mais sans chaise.", consignes: ["Dos collé au mur, avance un peu les pieds.", "Glisse vers le bas jusqu'à avoir les cuisses à plat.", "Tiens, sans poser les mains sur les cuisses."],
+      piege: "Tes genoux ne dépassent pas le bout de tes pieds.", mots: ["Dos au mur", "Cuisses à plat", "Tiens bon"],
       poses: [[60, 54, 0, [150, 110], [152, 112], [90, 180], [92, 180], { deco: "murG", dx: -28 }]] },
-    mollets: { nom: "Montées sur pointes", consignes: ["Debout, une main au mur si besoin.", "Monte vite sur la pointe des pieds.", "Redescends en 3 secondes."],
-      piege: "Ne te laisse pas retomber.", mots: ["Monte haut", "Descends en 3 secondes"],
+    mollets: { nom: "Montées sur pointes", consignes: ["Debout, une main au mur si tu perds l'équilibre.", "Monte vite sur la pointe des pieds.", "Redescends lentement, en 3 secondes."],
+      piege: "Ne te laisse pas retomber d'un coup.", mots: ["Monte haut", "Descends en 3 secondes"],
       poses: [DEBOUT.concat([{ pieds: "plat" }]),
               DEBOUT.concat([{ pieds: "pointe" }])] },
-    dips: { nom: "Dips sur chaise", consignes: ["Mains sur le bord d'une chaise stable, fesses dans le vide.", "Plie les coudes pour descendre.", "Pousse pour remonter."],
-      piege: "Ne t'éloigne pas de la chaise.", mots: ["Dos près de la chaise", "Plie les coudes", "Pousse"],
+    dips: { nom: "Dips sur chaise", clair: "Tu descends et tu remontes avec la force des bras.", consignes: ["Dos à une chaise stable, mains sur le bord, fesses dans le vide.", "Plie les coudes pour descendre les fesses vers le sol.", "Pousse sur les mains pour remonter."],
+      piege: "Garde le dos tout près de la chaise.", mots: ["Dos près de la chaise", "Plie les coudes", "Pousse"],
       poses: [[60, 54, 0, [205, 180], [207, 182], [90, 180], [92, 180], { deco: "chaise", dx: -4 }],
               [60, 54, 0, [245, 150], [247, 152], [95, 175], [97, 175], { deco: "chaise", dx: -4 }]] },
-    crunch: { nom: "Relevés de buste", consignes: ["Sur le dos, genoux pliés, mains aux tempes.", "Décolle les épaules en soufflant.", "Redescends lentement."],
-      piege: "Ne tire pas sur la nuque.", mots: ["Souffle en montant", "Descends lentement"],
+    crunch: { nom: "Relevés de buste", consignes: ["Sur le dos, genoux pliés, mains de chaque côté de la tête.", "Décolle les épaules du sol en soufflant.", "Redescends lentement."],
+      piege: "Ne tire pas sur la tête avec les mains.", mots: ["Souffle en montant", "Descends lentement"],
       poses: [[60, 54, 270, [40, 120], [42, 122], [60, 160], [62, 162]],
               [60, 54, 315, [40, 120], [42, 122], [60, 160], [62, 162]]] },
-    bird_dog: { nom: "Bird dog", consignes: ["À quatre pattes, dos plat.", "Tends un bras devant et la jambe opposée derrière.", "Tiens 2 secondes, puis change."],
-      piege: "Le bassin ne tourne pas.", mots: ["Bras et jambe opposés", "Tiens 2 secondes", "Dos plat"],
+    bird_dog: { nom: "Bird dog", clair: "Un bras et la jambe opposée s'allongent en même temps.", consignes: ["À quatre pattes, dos plat comme une table.", "Tends le bras droit devant et la jambe gauche derrière.", "Tiens 2 secondes, repose, puis fais l'inverse."],
+      piege: "Tes hanches restent face au sol.", mots: ["Bras et jambe opposés", "Tiens 2 secondes", "Dos plat"],
       poses: [[60, 54, 73, [180, 180], [182, 180], [180, 270], [182, 270]],
               [60, 54, 73, [75, 75], [182, 180], [180, 270], [268, 268]]] },
-    equilibre: { nom: "Équilibre sur un pied", consignes: ["Sur un pied, genou un peu plié.", "Fixe un point devant toi.", "Facile ? Ferme les yeux."],
-      piege: "Ne bloque pas la jambe tendue.", mots: ["Fixe un point", "Genou souple", "Facile ? Yeux fermés"],
+    equilibre: { nom: "Équilibre sur un pied", consignes: ["Debout sur un pied, genou un peu plié.", "Fixe un point devant toi et tiens.", "Trop facile ? Ferme les yeux."],
+      piege: "Ne tends pas la jambe à fond.", mots: ["Fixe un point", "Genou souple", "Facile ? Yeux fermés"],
       poses: [[60, 54, 0, [120, 150], [240, 210], [120, 200], [180, 180]]] },
-    pont_une_jambe: { nom: "Pont sur une jambe", consignes: ["Sur le dos, un pied au sol, l'autre jambe tendue.", "Monte le bassin en serrant la fesse.", "Redescends lentement."],
-      piege: "Le bassin reste droit, il ne tourne pas.", mots: ["Monte le bassin", "Bassin droit", "Descends lentement"],
+    pont_une_jambe: { nom: "Pont sur une jambe", clair: "Le pont fessier, avec un seul pied au sol.", consignes: ["Sur le dos, un pied à plat au sol, l'autre jambe tendue.", "Serre la fesse et monte les hanches.", "Redescends lentement, sans poser l'autre jambe."],
+      piege: "Tes hanches restent droites, un côté ne tombe pas.", mots: ["Monte les hanches", "Hanches droites", "Descends lentement"],
       poses: [[60, 54, 270, [90, 90], [92, 92], [60, 160], [62, 62]],
               [60, 54, 252, [100, 92], [102, 94], [80, 175], [72, 72]]] },
-    pogo: { nom: "Rebonds sur pointes", consignes: ["Debout, jambes presque tendues.", "Petits sauts rapides sur la pointe des pieds.", "Touche le sol le moins longtemps possible."],
-      piege: "Ne plie pas les genoux.", mots: ["Comme un ressort", "Vite", "Jambes tendues"],
+    pogo: { nom: "Rebonds sur pointes", clair: "Comme à la corde à sauter, sans la corde.", consignes: ["Debout, jambes presque tendues.", "Fais des petits sauts rapides sur la pointe des pieds.", "Dès que tu touches le sol, tu repars."],
+      piege: "Ce sont les chevilles qui poussent, pas les genoux.", mots: ["Comme un ressort", "Vite", "Jambes tendues"],
       poses: [[60, 54, 0, [170, 175], [190, 185], [180, 180], [182, 180]],
               [60, 54, 0, [165, 170], [195, 190], [178, 180], [184, 180], { air: 7 }]] },
-    reception: { nom: "Saut et réception", consignes: ["Saute vers le haut.", "Atterris genoux pliés, sans bruit.", "Reste immobile 2 secondes, puis recommence."],
-      piege: "Les genoux ne rentrent jamais vers l'intérieur.", mots: ["Saute", "Atterris sans bruit", "Ne bouge plus"],
+    reception: { nom: "Saut et réception", clair: "Tu sautes et tu te figes, comme une statue.", consignes: ["Saute vers le haut.", "Atterris genoux pliés, sans faire de bruit.", "Ne bouge plus pendant 2 secondes, puis recommence."],
+      piege: "Tes genoux restent au-dessus de tes pieds, pas vers l'intérieur.", mots: ["Saute", "Atterris sans bruit", "Ne bouge plus"],
       poses: [[60, 54, 0, [30, 20], [330, 340], [180, 180], [182, 180], { air: 9 }],
               [60, 54, 30, [100, 95], [102, 97], [110, 200], [112, 202]]] },
-    fentes_sautees: { nom: "Fentes sautées", consignes: ["Mets-toi en fente.", "Saute et change de jambe en l'air.", "Atterris en douceur. Trop dur ? Sans sauter."],
+    fentes_sautees: { nom: "Fentes sautées", consignes: ["Un pied loin devant, l'autre loin derrière, les deux genoux pliés.", "Saute et change de jambe en l'air.", "Atterris en douceur. Trop dur ? Change de jambe sans sauter."],
       piege: "Le genou arrière ne tape pas le sol.", mots: ["Saute", "Change de jambe", "Atterris en douceur"],
       poses: [[60, 54, 0, [150, 120], [210, 190], [98, 180], [190, 272]],
               [60, 54, 0, [210, 190], [150, 120], [190, 272], [98, 180], { air: 5 }]] },
-    touches_epaule: { nom: "Touches d'épaule", consignes: ["Position de pompe, bras tendus, pieds écartés.", "Une main touche l'épaule opposée.", "Repose-la et change de main."],
-      piege: "Le bassin ne bouge pas.", mots: ["Touche l'épaule", "Bassin immobile", "Change de main"],
+    touches_epaule: { nom: "Touches d'épaule", consignes: ["Mains au sol sous les épaules, bras tendus, pieds écartés.", "Lève la main droite et touche ton épaule gauche.", "Repose-la, puis fais l'inverse."],
+      piege: "Tes hanches ne se balancent pas.", mots: ["Touche l'épaule", "Hanches immobiles", "Change de main"],
       poses: [POMPE,
               [60, 54, 66, [235, 20], [182, 180], [246, 246], [247, 247]]] },
-    navette: { nom: "Navettes", consignes: ["Cours 5 mètres, touche le sol, reviens.", "Puis 10 mètres, puis 15 mètres.", "Freine bas, repars fort."],
-      piege: "Ne freine pas jambes tendues.", mots: ["Freine bas", "Touche le sol", "Repars fort"],
+    navette: { nom: "Navettes", clair: "Des allers-retours de plus en plus longs.", consignes: ["Repère 5, 10 et 15 mètres : 5, 10 et 15 grands pas.", "Cours au premier repère, touche le sol, reviens.", "Pareil au deuxième, puis au troisième."],
+      piege: "Plie les jambes pour freiner.", mots: ["Freine bas", "Touche le sol", "Repars fort"],
       poses: [[60, 54, 15, [140, 45], [225, 170], [120, 205], [215, 265]],
               [60, 54, 70, [170, 175], [215, 175], [120, 200], [230, 240]]] },
 
-    // ---------- Mobilité active : on bouge, on ne tient pas une position en attendant que ça tire ----------
-    fente_genou: { nom: "Fente, genou décollé", fois: "6 fois", consignes: ["En fente, genou arrière posé au sol.", "Décolle ce genou et lève les bras.", "Tiens 2 secondes, repose, recommence."],
+    // ---------- Mobilité active : on bouge. Un seul étirement tenu, réservé au lendemain de match ----------
+    fente_genou: { nom: "Fente, genou décollé", clair: "Au départ, comme pour une demande en mariage.", fois: "6 fois", consignes: ["Un genou au sol, l'autre pied loin devant toi.", "Décolle le genou du sol et lève les bras.", "Tiens 2 secondes, repose le genou, recommence."],
       piege: "Ne creuse pas le bas du dos.", mots: ["Décolle le genou", "Bras en l'air", "Repose doucement"],
       poses: [[60, 54, 0, [180, 180], [182, 180], [92, 180], [205, 272]],
               [60, 54, 0, [20, 10], [22, 12], [92, 180], [222, 238]]] },
-    avion: { nom: "L'avion", fois: "6 fois, lentement", consignes: ["Debout sur un pied, genou un peu plié.", "Penche-toi dos plat, l'autre jambe part derrière.", "Reviens debout, sans poser le pied."],
+    // "tenu" : étirement où on reste immobile. Jamais un jour d'entraînement ou de match :
+    // ces jours-là, l'appli met à la place l'exercice en mouvement écrit ici (fonction "sansTenu", plus bas).
+    etirement_hanche: { nom: "Étirement de la hanche", tenu: "fente_genou", clair: "Comme pour une demande en mariage, et tu restes là.",
+      consignes: ["Un genou au sol, l'autre pied loin devant toi.", "Serre les fesses et avance doucement les hanches.", "Ne bouge plus et respire. Ça tire devant la cuisse, sans faire mal."],
+      piege: "N'y va pas par à-coups.", mots: ["Ne bouge plus", "Respire", "Sans forcer"],
+      poses: [[60, 54, 0, [180, 180], [182, 180], [92, 180], [205, 272]]] },
+    avion: { nom: "L'avion", clair: "Tu te penches comme un avion, bras vers le sol.", fois: "6 fois, lentement", consignes: ["Debout sur un pied, genou un peu plié.", "Penche-toi en avant, dos plat : l'autre jambe se lève derrière.", "Redresse-toi lentement, sans poser le pied."],
       piege: "N'arrondis pas le dos.", mots: ["Dos plat", "Jambe loin derrière", "Lentement"],
       poses: [DEBOUT,
               [60, 54, 82, [180, 180], [182, 180], [178, 180], [268, 268]]] },
-    cosaque: { nom: "Squat cosaque", fois: "5 fois par côté", consignes: ["Debout, jambes très écartées.", "Descends sur une jambe, l'autre reste tendue.", "Remonte et change de côté."],
-      piege: "Le talon de la jambe pliée reste au sol.", mots: ["Descends sur le côté", "Autre jambe tendue", "Change de côté"],
-      poses: [[60, 54, 0, [170, 175], [190, 185], [150, 150], [210, 210]],
-              [60, 54, 28, [80, 75], [82, 77], [88, 178], [240, 240]]] },
-    squat_bras: { nom: "Squat profond bras levés", fois: "8 fois, lentement", consignes: ["Descends le plus bas possible, talons au sol.", "En bas, lève les bras vers le plafond.", "Remonte."],
+    cosaque: { nom: "Squat cosaque", clair: "Tu t'assois sur un seul côté, l'autre jambe reste tendue.", fois: "5 fois par côté", consignes: ["Debout, pieds très écartés, bien plus que les épaules.", "Plie une seule jambe et descends les fesses vers ce talon.", "Remonte au milieu, puis descends de l'autre côté."],
+      piege: "Le pied de la jambe pliée reste à plat. Descends moins bas si besoin.", mots: ["Assieds-toi d'un côté", "Autre jambe tendue", "Change de côté"],
+      poses: [[60, 54, 0, [140, 295], [220, 65], [140, 140], [220, 220], { face: true }],
+              [60, 54, 4, [140, 295], [220, 65], [74, 192], [251, 251], { face: true }]] },
+    squat_bras: { nom: "Squat profond bras levés", clair: "Assis tout en bas, bras vers le ciel.", fois: "8 fois, lentement", consignes: ["Pieds écartés, descends le plus bas possible, talons au sol.", "En bas, lève les bras vers le plafond.", "Garde les bras levés et remonte."],
       piege: "Ne décolle pas les talons.", mots: ["Descends bas", "Lève les bras", "Remonte"],
       poses: [[60, 54, 0, [180, 180], [182, 180], [180, 180], [182, 180]],
               [60, 54, 22, [25, 20], [27, 22], [78, 200], [80, 202]]] },
-    pompe_v: { nom: "Pompe vers V", fois: "8 fois", consignes: ["Position de pompe, bras tendus.", "Pousse les fesses vers le plafond, corps en V.", "Reviens en position de pompe."],
+    pompe_v: { nom: "Pompe vers V", clair: "Ton corps dessine un V à l'envers.", fois: "8 fois", consignes: ["Mains au sol sous les épaules, bras tendus, corps droit.", "Pousse dans les mains et monte les fesses vers le plafond.", "Reviens lentement au départ."],
       piege: "Ne plie pas les bras.", mots: ["Fesses au plafond", "Pousse le sol", "Reviens"],
       poses: [POMPE,
               [60, 54, 128, [128, 128], [130, 130], [210, 210], [212, 212]]] },
-    y_sol: { nom: "Y au sol", fois: "8 fois", consignes: ["À plat ventre, bras devant en forme de Y.", "Décolle le buste et les bras.", "Tiens 2 secondes, repose."],
+    y_sol: { nom: "Y au sol", clair: "Vu du plafond, ton corps dessine un Y.", fois: "8 fois", consignes: ["À plat ventre, bras tendus devant et écartés.", "Décolle les bras et le haut du torse.", "Tiens 2 secondes, repose, recommence."],
       piege: "Regarde le sol, pas devant.", mots: ["Décolle les bras", "Tiens 2 secondes", "Repose"],
       poses: [[60, 54, 90, [90, 90], [92, 92], [270, 270], [268, 268]],
               [60, 54, 76, [60, 60], [62, 62], [270, 270], [268, 268]]] },
-    chat_vache: { nom: "Chat-vache", consignes: ["À quatre pattes.", "Arrondis le dos en soufflant.", "Creuse-le doucement en inspirant."],
-      piege: "Ne va pas vite.", mots: ["Arrondis, souffle", "Creuse, inspire"],
+    chat_vache: { nom: "Chat-vache", clair: "Dos rond comme un chat, puis creux comme une vache.", consignes: ["À quatre pattes, mains sous les épaules.", "Souffle et fais le dos rond, tête vers le sol.", "Inspire et creuse doucement le dos, regarde devant."],
+      piege: "Ne va pas vite.", mots: ["Dos rond, souffle", "Dos creux, inspire"],
       poses: [[60, 54, 73, [180, 180], [182, 180], [180, 270], [182, 270], { bend: 7, head: 150 }],
               [60, 54, 73, [180, 180], [182, 180], [180, 270], [182, 270], { bend: -6, head: 45 }]] },
-    rotation_thoracique: { nom: "Rotation du haut du dos", fois: "6 fois", consignes: ["À quatre pattes, dos plat.", "Ouvre un bras vers le plafond.", "Suis ta main des yeux, puis reviens."],
-      piege: "Les hanches ne tournent pas.", mots: ["Ouvre le bras", "Suis ta main", "Hanches fixes"],
+    rotation_thoracique: { nom: "Rotation du haut du dos", clair: "Tu ouvres le bras comme une porte.", fois: "6 fois", consignes: ["À quatre pattes, dos plat.", "Lève un bras sur le côté, jusqu'au plafond.", "Suis ta main des yeux, puis repose-la."],
+      piege: "Seul le haut du dos tourne, pas les hanches.", mots: ["Ouvre le bras", "Suis ta main", "Hanches fixes"],
       poses: [[60, 54, 73, [180, 180], [182, 180], [180, 270], [182, 270]],
               [60, 54, 73, [0, 0], [182, 180], [180, 270], [182, 270]]] },
-    cheville_mur: { nom: "Genou au mur", consignes: ["Face au mur, un pied à une main du mur.", "Pousse le genou vers le mur.", "Reviens et recommence."],
+    cheville_mur: { nom: "Genou au mur", clair: "Ton genou va toucher le mur, sans lever le talon.", consignes: ["Face au mur, un pied devant, à une main de distance.", "Avance le genou pour toucher le mur, talon au sol.", "Recule et recommence. Trop facile ? Éloigne le pied."],
       piege: "Le talon ne décolle pas.", mots: ["Genou vers le mur", "Talon collé", "Reviens"],
       poses: [[60, 54, 10, [80, 80], [82, 82], [120, 175], [200, 200], { deco: "mur", dx: 18 }],
               [60, 54, 15, [80, 80], [82, 82], [125, 200], [200, 200], { deco: "mur", dx: 22 }]] },
@@ -288,7 +303,7 @@
       piege: "Ne hausse pas les épaules.", mots: ["Grands cercles", "Bras tendus", "Change de sens"],
       poses: [[60, 54, 0, [90, 90], [92, 92], [180, 180], [182, 180]],
               [60, 54, 0, [25, 25], [335, 335], [180, 180], [182, 180]]] },
-    balancier_jambe: { nom: "Balancier de jambe", consignes: ["Debout, une main au mur.", "Balance une jambe d'avant en arrière.", "Va un peu plus haut à chaque fois."],
+    balancier_jambe: { nom: "Balancier de jambe", clair: "Ta jambe se balance comme une cloche.", consignes: ["Debout, une main au mur.", "Balance une jambe d'avant en arrière.", "Va un peu plus haut à chaque fois."],
       piege: "Le dos reste droit.", mots: ["Avant, arrière", "Un peu plus haut", "Dos droit"],
       poses: [[60, 54, 0, [110, 110], [180, 180], [70, 75], [180, 180]],
               [60, 54, 5, [110, 110], [180, 180], [215, 220], [180, 180]]] },
@@ -296,7 +311,7 @@
     // ---------- Mobilité cognitive (réflexes, coordination, concentration) ----------
     // "signaux" : l'appli affiche un signal au hasard toutes les 2 secondes environ, le joueur réagit.
     reflexe_fleches: { nom: "Flèches du défenseur", signaux: ["⬅️", "➡️", "⬆️", "⬇️"],
-      consignes: ["Position défensive, fesses basses.", "⬅️ ou ➡️ : pas chassé dans le sens de la flèche.", "⬆️ : saute. ⬇️ : touche le sol."],
+      consignes: ["Jambes pliées, bras ouverts, comme quand tu défends.", "⬅️ ou ➡️ : glisse d'un pas dans le sens de la flèche.", "⬆️ : saute. ⬇️ : touche le sol."],
       piege: "Reviens au centre après chaque flèche.", mots: ["Suis la flèche", "Reste bas"],
       poses: [[60, 54, 0, [110, 150], [250, 210], [148, 178], [212, 182], { dx: -6 }],
               [60, 54, 0, [110, 150], [250, 210], [160, 172], [200, 188], { dx: 6 }]] },
@@ -305,19 +320,19 @@
       piege: "Plie les jambes pour toucher le sol.", mots: ["🟠 main droite", "🔵 main gauche", "🟡 saute"],
       poses: [[60, 54, 0, [180, 180], [180, 180], [180, 180], [180, 180]]] },
     chiffres_sauts: { nom: "Chiffres et sauts", signaux: ["1", "2", "3", "4"],
-      consignes: ["Lis le chiffre.", "Fais autant de petits sauts.", "En même temps, montre-le avec la main gauche."],
+      consignes: ["Un chiffre s'affiche.", "Fais autant de petits sauts.", "En même temps, montre ce chiffre avec les doigts."],
       piege: "Atterris toujours en douceur.", mots: ["Autant de sauts", "Montre avec la main"],
       poses: [[60, 54, 0, [170, 170], [190, 190], [180, 180], [182, 180]],
               [60, 54, 0, [170, 170], [190, 190], [180, 180], [182, 180], { air: 6 }]] },
     equilibre_calcul: { nom: "Équilibre et calcul", consignes: ["Sur un pied, genou souple.", "Compte à voix haute depuis 100 en enlevant 3 : 97, 94, 91…", "Tu perds l'équilibre ? Repars, tranquille."],
       piege: "N'arrête pas de compter.", mots: ["100, 97, 94…", "Genou souple", "Compte à voix haute"],
       poses: [[60, 54, 0, [120, 150], [240, 210], [120, 200], [180, 180]]] },
-    coude_genou: { nom: "Coude-genou croisés", consignes: ["Debout, coude droit vers genou gauche.", "Puis coude gauche vers genou droit.", "Lentement d'abord, puis accélère."],
+    coude_genou: { nom: "Coude-genou croisés", consignes: ["Debout, monte le genou gauche et touche-le avec le coude droit.", "Puis le genou droit avec le coude gauche.", "Lentement d'abord, puis accélère."],
       piege: "C'est le genou qui monte, pas le dos qui plie.", mots: ["Coude, genou opposé", "Genou haut", "Accélère"],
       poses: [[60, 54, 10, [150, 30], [200, 170], [100, 190], [180, 180]],
               [60, 54, 10, [200, 170], [150, 30], [180, 180], [100, 190]]] },
-    pas_croises: { nom: "Pas croisés", consignes: ["Déplace-toi de côté.", "Croise un pied devant, puis derrière.", "Change de sens à la moitié."],
-      piege: "Les épaules restent face à l'avant.", mots: ["Devant, derrière", "Épaules de face", "Change de sens"],
+    pas_croises: { nom: "Pas croisés", clair: "Tu marches en crabe, en croisant les pieds.", consignes: ["Déplace-toi sur le côté.", "Le pied arrière passe devant l'autre, puis derrière au pas suivant.", "Change de sens à la moitié."],
+      piege: "Seules les jambes croisent, les épaules restent de face.", mots: ["Devant, derrière", "Épaules de face", "Change de sens"],
       poses: [[60, 54, 0, [120, 150], [240, 210], [165, 180], [200, 180], { dx: -6 }],
               [60, 54, 0, [120, 150], [240, 210], [200, 180], [160, 180], { dx: 6 }]] },
 
@@ -370,7 +385,7 @@
               { tours: 3, repos: 30, exos: [["squat_saute", 30], ["pogo", 30], ["fentes_sautees", 30], ["mollets", 40], ["chaise", 30]] }] },
     { id: "R2", pilier: "renfo", nom: "Freinage et réception", accroche: "Bien retomber, c'est garder ses genoux.",
       blocs: [{ tours: 1, repos: 0, exos: [["jumping_jacks", 60, "échauffe-toi"]] },
-              { tours: 3, repos: 25, exos: [["reception", 40], ["fentes", 40, "en arrière, lentement"], ["fentes_laterales", 40], ["equilibre", 30, "pied gauche"], ["equilibre", 30, "pied droit"]] }] },
+              { tours: 3, repos: 25, exos: [["reception", 40], ["fentes_arriere", 40, "lentement"], ["fentes_laterales", 40], ["equilibre", 30, "pied gauche"], ["equilibre", 30, "pied droit"]] }] },
     { id: "R3", pilier: "renfo", nom: "Jambes de rebondeur", accroche: "Des jambes solides pour tenir 40 minutes.",
       blocs: [{ tours: 3, repos: 25, exos: [["squats", 40], ["fentes", 40], ["chaise", 40], ["mollets", 40], ["pont_fessier", 40]] }] },
     { id: "R4", pilier: "renfo", nom: "Gainage du pivot", accroche: "Tenir les contacts sous le panier.",
@@ -387,7 +402,7 @@
     { id: "M1", pilier: "mobilite", nom: "Activation veille de match", accroche: "10 minutes légères. On réveille, on ne fatigue pas.", moment: "activation",
       blocs: [{ tours: 1, repos: 5, exos: [["marche", 60], ["cercles_bras", 45], ["balancier_jambe", 40, "jambe gauche"], ["balancier_jambe", 40, "jambe droite"], ["fentes", 45], ["fentes_laterales", 45], ["cheville_mur", 30, "jambe gauche"], ["cheville_mur", 30, "jambe droite"], ["pogo", 20], ["montees_genoux", 30], ["pas_chasses", 30], ["skipping", 10]] }] },
     { id: "M2", pilier: "mobilite", nom: "Récup d'après match", accroche: "Le lendemain du match, on ne reste pas figé.", moment: "recup",
-      blocs: [{ tours: 1, repos: 10, exos: [["marche", 180], ["chat_vache", 45], ["fente_genou", 35, "genou gauche au sol"], ["fente_genou", 35, "genou droit au sol"], ["avion", 35, "sur le pied gauche"], ["avion", 35, "sur le pied droit"], ["cosaque", 45], ["mollets", 40], ["squat_bras", 40], ["respiration", 90]] }] },
+      blocs: [{ tours: 1, repos: 10, exos: [["marche", 180], ["chat_vache", 45], ["etirement_hanche", 35, "genou gauche au sol"], ["etirement_hanche", 35, "genou droit au sol"], ["avion", 35, "sur le pied gauche"], ["avion", 35, "sur le pied droit"], ["cosaque", 45], ["mollets", 40], ["squat_bras", 40], ["respiration", 90]] }] },
     { id: "M3", pilier: "mobilite", nom: "Chevilles en acier", accroche: "Des chevilles qui bougent bien et qui tiennent.", leger: true,
       blocs: [{ tours: 2, repos: 10, exos: [["cheville_mur", 40, "jambe gauche"], ["cheville_mur", 40, "jambe droite"], ["equilibre", 30, "pied gauche"], ["equilibre", 30, "pied droit"], ["mollets", 45], ["avion", 35, "sur le pied gauche"], ["avion", 35, "sur le pied droit"]] }] },
     { id: "M4", pilier: "mobilite", nom: "Hanches de défenseur", accroche: "Des hanches libres pour descendre bas en défense.", leger: true,
@@ -414,7 +429,7 @@
               { tours: 1, repos: 10, exos: [["avion", 35, "sur le pied gauche"], ["avion", 35, "sur le pied droit"], ["cosaque", 45], ["respiration", 40]] }] },
 
     // Mobilité après l'effort : proposée juste après une séance renfo ou cardio (jamais dans le catalogue).
-    // Que du mouvement doux : tenir des étirements n'aide pas à récupérer (voir README, « La mobilité »).
+    // Un entraînement peut suivre le même jour, donc que du mouvement doux. Et tenir des étirements n'aide pas à récupérer (voir README, « La mobilité »).
     { id: "B1", pilier: "mobilite", nom: "Mobilité après renfo", accroche: "8 minutes pour repartir les hanches et le dos libres.", moment: "apres",
       blocs: [{ tours: 1, repos: 10, exos: [["chat_vache", 45], ["fente_genou", 35, "genou gauche au sol"], ["fente_genou", 35, "genou droit au sol"], ["cosaque", 45], ["rotation_thoracique", 30, "bras gauche"], ["rotation_thoracique", 30, "bras droit"], ["pompe_v", 35], ["respiration", 60]] }] },
     { id: "B2", pilier: "mobilite", nom: "Mobilité après cardio", accroche: "8 minutes pour faire redescendre le cœur.", moment: "apres",
@@ -467,6 +482,17 @@
     return fin;
   }
 
+  // La même séance, sans étirement tenu (jours d'entraînement et de match)
+  function sansTenu(seance) {
+    if (!seance) return seance;
+    var copie = {};
+    Object.keys(seance).forEach(function (k) { copie[k] = seance[k]; });
+    copie.blocs = seance.blocs.map(function (b) {
+      return { tours: b.tours, repos: b.repos, exos: b.exos.map(function (e) { return [EXERCICES[e[0]].tenu || e[0], e[1], e[2]]; }) };
+    });
+    return copie;
+  }
+
   function minutes(seance, niveau, court) {
     var s = etapes(seance, niveau, court).reduce(function (a, x) { return a + x.sec; }, 0);
     return Math.max(1, Math.round(s / 60));
@@ -474,7 +500,7 @@
 
   window.TAC_SEANCES = {
     EXERCICES: EXERCICES, SEANCES: SEANCES, PILIERS: PILIERS,
-    figure: figure, etapes: etapes, minutes: minutes,
+    figure: figure, etapes: etapes, minutes: minutes, sansTenu: sansTenu,
     get: function (id) { return SEANCES.filter(function (s) { return s.id === id; })[0] || null; }
   };
 })();

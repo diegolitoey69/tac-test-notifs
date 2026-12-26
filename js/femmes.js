@@ -40,6 +40,7 @@ window.TAC_FEMMES = {
     [/On remet la machine/g, "On remet la machine"],
     // Accueil, classement, fil
     [/Tu n'es pas encore classé(?!e)/g, "Tu n'es pas encore classée"],
+    [/Pas encore classé(?!e)/g, "Pas encore classée"], [/Déjà chambré(?!e)/g, "Déjà chambrée"],
     [/Tu es 1er/g, "Tu es 1re"], [/tu es mené(?!e)/g, "tu es menée"],
     [/le plus de séances, puis le premier arrivé/g, "le plus de séances, puis la première arrivée"], [/celui qui a fait/g, "celle qui a fait"],
     [/Touche un joueur/g, "Touche une joueuse"], [/Joueur introuvable/g, "Joueuse introuvable"], [/Il a peut-être quitté/g, "Elle a peut-être quitté"],

@@ -147,10 +147,12 @@ update public.profiles p set avatar = concat_ws('-',
 
 -- Filet de sécurité : tout ce qui reste d'inconnu devient la tête par défaut
 update public.profiles set avatar = 'p1-pics-brun-rien-e1-orange'
-  where avatar !~ '^p[1-4]-(chauve|couronne|iroquois|pics|bol|mulet|banane|afro|hightop|palmier|cornes|houppe|eclair|dreads)-(blond|chatain|brun|noir|roux|gris|rose|vert)-(rien|guidon|morse|rouflaquettes|pointu|biker|viking)-e[1-4]-(orange|bleu|jaune)$';
+  where avatar !~ '^p[1-4]-(chauve|couronne|iroquois|pics|bol|mulet|banane|afro|hightop|palmier|cornes|houppe|eclair|dreads)-(blond|chatain|brun|noir|roux|gris|rose|vert)-(rien|guidon|morse|rouflaquettes|pointu|biker|viking)-e[1-4]-(orange|bleu|jaune)$'
+    and avatar !~ '^f[1-4]-(choucroute|chignon|macarons|couettes|fifi|fusee|carre|sirene|boucles|perles|reveil|garconne|crete|zero|foulard)-(blond|chatain|brun|noir|roux|gris|rose|vert|violet|turquoise|cerise)-(rien|rousseur|creoles|levres|rondes|etoiles|bandeau|guerriere|bulle|concombre|moustache)-e[1-6]-(orange|bleu|jaune)$';
 
 alter table public.profiles add constraint profiles_avatar_check check (
   avatar ~ '^p[1-4]-(chauve|couronne|iroquois|pics|bol|mulet|banane|afro|hightop|palmier|cornes|houppe|eclair|dreads)-(blond|chatain|brun|noir|roux|gris|rose|vert)-(rien|guidon|morse|rouflaquettes|pointu|biker|viking)-e[1-4]-(orange|bleu|jaune)$'
+  or avatar ~ '^f[1-4]-(choucroute|chignon|macarons|couettes|fifi|fusee|carre|sirene|boucles|perles|reveil|garconne|crete|zero|foulard)-(blond|chatain|brun|noir|roux|gris|rose|vert|violet|turquoise|cerise)-(rien|rousseur|creoles|levres|rondes|etoiles|bandeau|guerriere|bulle|concombre|moustache)-e[1-6]-(orange|bleu|jaune)$'
 );
 
 

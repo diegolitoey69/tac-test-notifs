@@ -4,17 +4,21 @@
    ===================================================================== */
 window.TAC_GROUPE = {
 
-  // Les réactions du fil. Pour en ajouter une : une ligne ici ET une ligne
-  // dans la fonction tac_reaction de supabase/palier5.sql (même code).
+  // Les emojis de la buvette, et les vannes du bouton Chambrer (famille « phrase »).
+  // Pour en ajouter une : une ligne ici ET une ligne
+  // dans la fonction tac_reaction de supabase/palier8-2.sql (même code).
   REACTIONS: [
     { code: "feu",      famille: "emoji",  emoji: "🔥", texte: "Feu" },
     { code: "muscle",   famille: "emoji",  emoji: "💪", texte: "Costaud" },
     { code: "rire",     famille: "emoji",  emoji: "😂", texte: "Mort de rire" },
     { code: "bravo",    famille: "emoji",  emoji: "👏", texte: "Bravo" },
-    { code: "skibidi",  famille: "phrase", emoji: "🤰", texte: "Skibidi pop pop" },
-    { code: "night",    famille: "phrase", emoji: "💤", texte: "Night night" },
-    { code: "picore",   famille: "phrase", emoji: "🐦", texte: "Picore" },
-    { code: "toosmall", famille: "phrase", emoji: "🤏", texte: "Too small" }
+    { code: "toosmall",  famille: "phrase", emoji: "🤏", texte: "Too small" },
+    { code: "night",     famille: "phrase", emoji: "💤", texte: "Night night" },
+    { code: "picore",    famille: "phrase", emoji: "🐦", texte: "Picore" },
+    { code: "skibidi",   famille: "phrase", emoji: "🤰", texte: "Skibidi pop pop" },
+    { code: "grandmere", famille: "phrase", emoji: "👵", texte: "Même ma grand-mère est devant" },
+    { code: "canape",    famille: "phrase", emoji: "🛋️", texte: "Ton canapé te réclame" },
+    { code: "jumelles",  famille: "phrase", emoji: "🔭", texte: "Je te vois plus au classement" }
   ],
 
   // Les modèles de défis d'équipe.

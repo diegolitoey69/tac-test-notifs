@@ -507,12 +507,6 @@ window.TAC_PALIER7 = function (A) {
   }
   function encoreJours(iso) { var n = jours(A.todayKey(), iso) + 1; return n <= 1 ? "dernier jour" : "encore " + n + " jours"; }
 
-  function ligneObjectif() {
-    var o = monObjectif(); if (!o || finObj(o) < A.todayKey()) return "";
-    var l = semaines(o, S.acts), k = l.map(function (x) { return x.etat; }).indexOf("en cours"), q = QUOI[o.quoi];
-    if (k < 0) return A.ligneAccueil("🎯", "Objectif : " + q.plus, A.gris("Ça démarre lundi : " + fois(o.quoi, o.fois) + " par semaine"), "#/objectif");
-    return A.ligneAccueil("🎯", "Objectif : " + q.plus, A.gris("Cette semaine : " + l[k].n + " sur " + fois(o.quoi, o.fois) + " · semaine " + (k + 1) + " sur " + o.semaines) + jauge(l[k].n, o.fois), "#/objectif");
-  }
   function carteDemande() {
     if (!pret() || !demandeOuverte() || maReponse()) return "";
     return '<button class="band" data-action="goto" data-to="#/objectif"><i>🎯</i><span>Choisis ton objectif<small>3 questions, ' + encoreJours(demande().fin) + '</small></span><span class="fleche" aria-hidden="true">›</span></button>';
@@ -609,21 +603,25 @@ window.TAC_PALIER7 = function (A) {
 
   function bande() {
     var t = treve(), v = !t && pret() && S.p7.souvenirs[0];
-    if (enTreve()) return '<button class="band" data-action="goto" data-to="#/treve"><i>⛺</i><span>Mode trêve<small>Jusqu\'au ' + court(t.au) + '</small></span><span class="fleche" aria-hidden="true">›</span></button>';
+    // Pendant la trêve : rien en haut, elle a sa carte dans la bande à faire glisser (cartesBande)
     if (v && jours(v.fin, A.todayKey()) < 7) return '<button class="band bleue" data-action="goto" data-to="#/treve"><i>⛺</i><span>Trêve pliée : ' + v.total.total + ' séances<small>Le souvenir est là</small></span><span class="fleche" aria-hidden="true">›</span></button>';
     return "";
   }
-  // Sur l'accueil : ma semaine et l'équipe (en trêve), puis mon objectif
-  function carteAccueil(e) {
-    if (!pret()) return "";
-    var h = "", t = treve();
-    if (enTreve() && !A.enVrac(S.user.id)) {
-      var n = A.compteObjectif(S.acts);
-      h += e.coupe ? A.ligneAccueil("🏖️", "Semaine de coupure", A.gris("Rien d'obligatoire. Profite."), "#/treve") : e.treve ? A.ligneAccueil(n >= e.objectif ? "✅" : "🔥", "Ta semaine : " + n + " sur " + e.objectif, jauge(n, e.objectif), "#/seance") : "";
+  // Onglet Équipe : la jauge de la trêve
+  function ligneTreve() {
+    var t = pret() && enTreve() && treve();
+    return t ? '<button class="plate" data-action="goto" data-to="#/treve"><span class="e" aria-hidden="true">⛺</span><span class="lg-txt"><b>La trêve : ' + t.total.total + " sur " + t.total.cible + ' séances</b>' + jauge(t.total.total, t.total.cible) + '</span><span class="fleche" aria-hidden="true">›</span></button>' : "";
+  }
+  // Accueil : mes cartes dans la bande à faire glisser. [titre, en gros, détail, où ça mène]
+  function cartesBande() {
+    if (!pret()) return [];
+    var l = [], t = enTreve() && treve(), o = monObjectif();
+    if (t) l.push(["La trêve, à nous tous", t.total.total + " sur " + t.total.cible, jauge(t.total.total, t.total.cible) + '<span class="sl-petit">séances</span>', "#/treve"]);
+    if (o && finObj(o) >= A.todayKey()) {
+      var s = semaines(o, S.acts), k = s.map(function (x) { return x.etat; }).indexOf("en cours");
+      l.push(["Mon objectif", A.majuscule(QUOI[o.quoi].plus), '<span class="sl-petit">' + (k < 0 ? "Ça démarre lundi" : "Cette semaine : " + s[k].n + " sur " + fois(o.quoi, o.fois)) + '</span>', "#/objectif"]);
     }
-    if (enTreve()) h += A.ligneAccueil("🤝", "L'équipe : " + t.total.total + " sur " + t.total.cible + " séances", jauge(t.total.total, t.total.cible), "#/treve");
-    h += ligneObjectif();
-    return h ? '<div class="card lignes">' + h + '</div>' : "";
+    return l;
   }
 
   function plan(t, code) {
@@ -920,7 +918,7 @@ window.TAC_PALIER7 = function (A) {
 
   return {
     charger: charger, ecran: ecran, apres: apres, ACTIONS: ACTIONS, FORMS: FORMS, rythme: rythme, filtrer: filtrer,
-    bande: bande, carteDemande: carteDemande, carteAccueil: carteAccueil, blocCoach: blocCoach, fiche: fiche, boutonsMoi: boutonsMoi,
+    bande: bande, carteDemande: carteDemande, cartesBande: cartesBande, ligneTreve: ligneTreve, blocCoach: blocCoach, fiche: fiche, boutonsMoi: boutonsMoi,
     badgesTreve: badgesTreve, texteFil: texteFil,
     lienFil: function (e) { return !pret() ? null : e.kind === "bilan" ? (bilanDe(S.user.id) ? "#/bilan" : null) : /^treve_/.test(e.kind) ? "#/treve" : null; },
     // Faut-il laisser l'écran tranquille ? (on tape un chiffre, un chrono tourne…)
